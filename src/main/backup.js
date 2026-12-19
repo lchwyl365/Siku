@@ -1,8 +1,7 @@
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { ensureDir, exists, rmrf } = require('./fsutil');
-const { getDataDir, getObjectsDir } = require('./layout');
+const { getDataDir, getObjectsDir, getTempDir } = require('./layout');
 const vault = require('./vault');
 const { zero } = require('./crypto');
 
@@ -265,7 +264,9 @@ function restoreBackup(root, backupPath, password, options = {}) {
     throw err;
   }
 
-  const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'yunshen-restore-'));
+  const tempDir = getTempDir(root);
+  ensureDir(tempDir);
+  const staging = fs.mkdtempSync(path.join(tempDir, 'restore-'));
   let opened = null;
   const dataDir = getDataDir(root);
   const oldDir = dataDir + '.restore-old';

@@ -21,7 +21,7 @@ npm install
 npm start
 ```
 
-开发模式下，仓库数据写在项目根目录的 `data/`，预览临时文件写在 `temp/`。
+开发模式下，仓库数据写在项目根目录的 `data/`，预览临时文件写在 `temp/`。`npm start` 准备预览资源时，临时目录也放在项目内的 `temp/preview-build/`，避免把项目目录跨盘移动到系统 Temp。
 
 运行测试：
 

@@ -242,12 +242,12 @@ async function main() {
       max: !!document.getElementById('btn-win-max'),
       close: !!document.getElementById('btn-win-close'),
       more: document.getElementById('more-menu').textContent,
-      filesNav: document.getElementById('nav-all').innerText,
-      recentNav: document.getElementById('nav-recent').innerText,
+      recentBtn: document.getElementById('btn-recent') && document.getElementById('btn-recent').innerText,
       usage: document.getElementById('usage-box').innerText,
       bodyText: document.body.innerText,
       headers: [...document.querySelectorAll('th')].map((th) => th.innerText).join('|'),
       tabs: !!document.getElementById('tab-files') || !!document.getElementById('preview-tabs'),
+      sidebar: !!document.querySelector('.sidebar') || !!document.getElementById('nav-all') || !!document.getElementById('nav-recent') || !!document.getElementById('folder-list'),
       subtitleOk: true
     })`);
     if (chrome.menus) throw new Error('title menus should be removed');
@@ -257,8 +257,8 @@ async function main() {
     if (/文件|编辑|查看|帮助/.test(chrome.titlebar)) throw new Error('title bar still has menus: ' + chrome.titlebar);
     if (!chrome.min || !chrome.max || !chrome.close) throw new Error('window buttons missing');
     if (!/导出备份/.test(chrome.more) || !/还原备份/.test(chrome.more)) throw new Error('backup actions missing from more menu');
-    if (!chrome.filesNav.includes('全部文件')) throw new Error('all files nav missing');
-    if (!chrome.recentNav.includes('最近')) throw new Error('recent nav missing');
+    if (chrome.sidebar) throw new Error('left sidebar should be removed');
+    if (chrome.recentBtn !== '最近') throw new Error('recent button missing');
     if (chrome.tabs) throw new Error('preview tabs should be removed');
     if (/未分类|移动到分类|入库时间/.test(chrome.bodyText)) throw new Error('category ui still visible');
     if (!chrome.headers.includes('修改时间')) throw new Error('modified time column missing: ' + chrome.headers);
@@ -281,6 +281,7 @@ async function main() {
     const insideFolder = await cdp.evaluate(`({
       title: document.getElementById('scope-title').textContent,
       crumb: document.getElementById('breadcrumb').innerText,
+      upHidden: document.getElementById('btn-up').hidden,
       list: document.getElementById('file-body').innerText
     })`);
     if (insideFolder.title !== '资料夹' || !insideFolder.list.includes('子目录') || insideFolder.list.includes('说明.txt')) {
@@ -289,6 +290,7 @@ async function main() {
     if (!insideFolder.crumb.includes('全部文件') || !insideFolder.crumb.includes('资料夹')) {
       throw new Error('folder breadcrumb missing: ' + insideFolder.crumb);
     }
+    if (insideFolder.upHidden) throw new Error('back button missing inside folder');
     await cdp.shot('29-folder.png');
     await cdp.evaluate(`(async () => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('子目录'));
@@ -297,25 +299,36 @@ async function main() {
     })()`);
     const nestedList = await cdp.evaluate('document.getElementById("file-body").innerText');
     if (!nestedList.includes('笔记.txt')) throw new Error('nested folder missing file: ' + nestedList);
-    await cdp.evaluate(`document.getElementById('nav-all').click()`);
+    await cdp.evaluate(`document.getElementById('btn-up').click()`);
     await sleep(200);
+    const backOnce = await cdp.evaluate(`({
+      title: document.getElementById('scope-title').textContent,
+      list: document.getElementById('file-body').innerText
+    })`);
+    if (backOnce.title !== '资料夹' || !backOnce.list.includes('子目录')) {
+      throw new Error('back did not return to parent folder: ' + JSON.stringify(backOnce));
+    }
+    await cdp.evaluate(`document.getElementById('btn-up').click()`);
+    await sleep(200);
+    const backRoot = await cdp.evaluate('document.getElementById("file-body").innerText');
+    if (!backRoot.includes('说明.txt') || !backRoot.includes('资料夹')) {
+      throw new Error('back did not return to the file list: ' + backRoot);
+    }
     const brand = await cdp.evaluate(`({
       title: document.title,
-      side: document.querySelector('.side-brand') && document.querySelector('.side-brand').textContent,
       mark: document.querySelector('.brand-mark') && document.querySelector('.brand-mark').textContent,
       sub: document.querySelector('.brand-sub') && document.querySelector('.brand-sub').textContent
     })`);
-    if (brand.title !== '四库' || brand.side !== '四库' || brand.mark !== '四库' || brand.sub !== '经史子集，汇于一库') {
+    if (brand.title !== '四库' || brand.mark !== '四库' || brand.sub !== '经史子集，汇于一库') {
       throw new Error('product name not updated: ' + JSON.stringify(brand));
     }
     if (/程序/.test(chrome.usage)) throw new Error('program usage should be hidden: ' + chrome.usage);
     if (!/仓库/.test(chrome.usage) || /仓库\s+计算中/.test(chrome.usage)) throw new Error('vault usage missing: ' + chrome.usage);
     const titles = await cdp.evaluate(`({
-      side: parseFloat(getComputedStyle(document.querySelector('.side-brand')).fontSize),
       title: parseFloat(getComputedStyle(document.querySelector('.titlebar-name')).fontSize),
       fontMenu: document.getElementById('more-menu').textContent
     })`);
-    if (!(titles.side <= 14) || !(titles.title <= 13) || !/字体大小/.test(titles.fontMenu)) {
+    if (!(titles.title <= 13) || !/字体大小/.test(titles.fontMenu)) {
       throw new Error('main titles or font setting missing: ' + JSON.stringify(titles));
     }
     await cdp.evaluate(`document.getElementById('btn-more').click()`);
@@ -504,12 +517,11 @@ async function main() {
     await sleep(300);
     const closed = await cdp.evaluate(`({
       hidden: document.getElementById('preview-pane').hidden,
-      list: document.getElementById('file-body').innerText,
-      recent: document.getElementById('nav-recent').innerText
+      list: document.getElementById('file-body').innerText
     })`);
     if (!closed.hidden) throw new Error('preview did not close');
     if (!closed.list.includes('说明.txt')) throw new Error('file list disappeared after closing preview');
-    await cdp.evaluate(`document.getElementById('nav-recent').click()`);
+    await cdp.evaluate(`document.getElementById('btn-recent').click()`);
     await sleep(200);
     const recentText = await cdp.evaluate('document.getElementById("file-body").innerText');
     if (!recentText.includes('说明.txt')) throw new Error('recent list missing opened file: ' + recentText);
@@ -518,7 +530,7 @@ async function main() {
       throw new Error('recent list lost modified time column');
     }
     await cdp.shot('28-recent.png');
-    await cdp.evaluate(`document.getElementById('nav-all').click()`);
+    await cdp.evaluate(`document.getElementById('btn-up').click()`);
     await sleep(200);
     await cdp.shot('20-preview-closed.png');
     await cdp.shot('03-file-list.png');

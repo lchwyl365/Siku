@@ -68,22 +68,6 @@
 
     <div id="app-view" class="app-view" hidden>
       <div class="app-body">
-      <aside class="sidebar">
-        <div class="side-brand">四库</div>
-        <button id="nav-recent" class="nav-item" data-view="recent">最近 <span id="count-recent" class="count">0</span></button>
-        <button id="nav-all" class="nav-item active" data-view="all">全部文件 <span id="count-all" class="count">0</span></button>
-        <div class="side-label">文件夹</div>
-        <div id="folder-list" class="cat-list"></div>
-        <button id="btn-new-folder" class="ghost wide">＋ 新建文件夹</button>
-        <div class="side-bottom">
-          <div id="usage-box" class="usage-box">
-            <div>仓库 <strong id="usage-vault">计算中…</strong></div>
-          </div>
-          <label class="autolock"><input id="chk-autolock" type="checkbox" checked /> 15 分钟无操作自动锁定</label>
-          <button id="btn-lock" class="lock-btn">锁定</button>
-        </div>
-      </aside>
-
       <section class="main">
         <header class="topbar">
           <div class="search-wrap">
@@ -94,9 +78,11 @@
             <button id="btn-upload" class="primary">上传</button>
             <button id="btn-upload-folder">上传文件夹</button>
             <button id="btn-new-folder-main">新建文件夹</button>
+            <button id="btn-rename">重命名</button>
             <button id="btn-download">下载</button>
             <button id="btn-delete">删除</button>
             <button id="btn-move">移动到</button>
+            <button id="btn-lock">锁定</button>
             <div class="more">
               <button id="btn-more">更多</button>
               <div id="more-menu" class="menu" hidden>
@@ -110,6 +96,7 @@
                   <button type="button" data-font-choice="medium">标准</button>
                   <button type="button" data-font-choice="large">大</button>
                 </div>
+                <label class="autolock menu-autolock"><input id="chk-autolock" type="checkbox" checked /> 15 分钟无操作自动锁定</label>
                 <button id="btn-help" type="button">使用说明</button>
               </div>
             </div>
@@ -119,9 +106,11 @@
         <div class="workspace">
           <div id="list-pane" class="list-pane">
             <div class="list-head">
-              <div>
+              <div class="list-head-row">
+                <button id="btn-up" type="button" hidden>返回上级</button>
                 <h1 id="scope-title">全部文件</h1>
                 <span id="scope-count" class="muted"></span>
+                <button id="btn-recent" type="button" class="ghost">最近</button>
               </div>
               <div id="breadcrumb" class="breadcrumb"></div>
             </div>
@@ -142,6 +131,9 @@
                 <p id="empty-text">还没有文件</p>
                 <button id="btn-empty-upload" class="primary">上传文件</button>
               </div>
+            </div>
+            <div id="usage-box" class="usage-box">
+              <span>仓库 <strong id="usage-vault">计算中…</strong></span>
             </div>
           </div>
 

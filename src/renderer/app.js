@@ -96,7 +96,6 @@
       state.folderId = ROOT_ID;
       state.view = 'all';
     }
-    renderSidebar();
     renderList();
     refreshUsage();
   }
@@ -107,18 +106,6 @@
 
   function childFolders(parentId) {
     return state.folders.filter((folder) => folder.parentId === parentId);
-  }
-
-  function folderDepth(folder) {
-    let depth = 0;
-    let current = folder;
-    const seen = new Set();
-    while (current && current.parentId && current.parentId !== ROOT_ID && !seen.has(current.id)) {
-      seen.add(current.id);
-      depth += 1;
-      current = folderById(current.parentId);
-    }
-    return depth;
   }
 
   function breadcrumbFolders() {
@@ -168,43 +155,13 @@
     return folders.concat(files).sort(compareRows);
   }
 
-  function renderSidebar() {
-    const recentCount = state.files.filter((file) => file.lastUsedAt).length;
-    $('count-all').textContent = String(state.files.length);
-    $('count-recent').textContent = String(recentCount);
-    $('nav-all').classList.toggle('active', !state.searchActive && state.view === 'all' && state.folderId === ROOT_ID);
-    $('nav-recent').classList.toggle('active', !state.searchActive && state.view === 'recent');
-    const box = $('folder-list');
-    box.innerHTML = '';
-    const ordered = state.folders.slice().sort((a, b) => String(a.path || a.name).localeCompare(String(b.path || b.name), 'zh'));
-    ordered.forEach((folder) => {
-      const row = document.createElement('div');
-      row.className = 'cat-row';
-      row.style.paddingLeft = (folderDepth(folder) * 12) + 'px';
-      const btn = document.createElement('button');
-      btn.className = 'cat-item' + (!state.searchActive && state.view === 'folder' && state.folderId === folder.id ? ' active' : '');
-      btn.innerHTML = `<span class="folder-label">${iconHtml('folder', '夹')}<span>${escapeHtml(folder.name)}</span></span><span class="count">${folder.count || 0}</span>`;
-      btn.addEventListener('click', () => openFolder(folder.id));
-      const ops = document.createElement('div');
-      ops.className = 'cat-ops';
-      const rename = document.createElement('button');
-      rename.textContent = '改';
-      rename.title = '重命名';
-      rename.addEventListener('click', (e) => { e.stopPropagation(); promptRename(folder); });
-      const del = document.createElement('button');
-      del.textContent = '删';
-      del.title = '删除文件夹';
-      del.addEventListener('click', (e) => { e.stopPropagation(); confirmDeleteFolder(folder); });
-      ops.append(rename, del);
-      row.append(btn, ops);
-      box.append(row);
-    });
-  }
-
   function renderBreadcrumb() {
     const box = $('breadcrumb');
     box.innerHTML = '';
-    if (state.searchActive || state.view === 'recent' || state.folderId === ROOT_ID) {
+    const insideFolder = !state.searchActive && state.view === 'folder' && state.folderId !== ROOT_ID;
+    $('btn-up').hidden = !(insideFolder || state.view === 'recent' || state.searchActive);
+    $('btn-recent').classList.toggle('active', !state.searchActive && state.view === 'recent');
+    if (!insideFolder) {
       box.hidden = true;
       return;
     }
@@ -230,6 +187,16 @@
         box.append(btn);
       }
     });
+  }
+
+  function goUp() {
+    if (state.searchActive || state.view === 'recent') {
+      showAll();
+      return;
+    }
+    const folder = folderById(state.folderId);
+    if (!folder || !folder.parentId || folder.parentId === ROOT_ID) showAll();
+    else openFolder(folder.parentId);
   }
 
   function renderList() {
@@ -345,7 +312,6 @@
     $('search').value = '';
     state.selected.clear();
     state.selectedFolders.clear();
-    renderSidebar();
     renderList();
   }
 
@@ -358,7 +324,6 @@
     state.selected.clear();
     state.selectedFolders.clear();
     closePreview(false);
-    renderSidebar();
     renderList();
   }
 
@@ -371,7 +336,6 @@
     state.selected.clear();
     state.selectedFolders.clear();
     closePreview(false);
-    renderSidebar();
     renderList();
   }
 
@@ -515,7 +479,10 @@
       onOk: async () => {
         const res = await api.deleteFolder(folder.id);
         if (!res.ok) { toast(res.message); return false; }
-        if (state.folderId === folder.id) showAll();
+        if (state.folderId === folder.id) {
+          if (folder.parentId && folder.parentId !== ROOT_ID) openFolder(folder.parentId);
+          else showAll();
+        }
         applyState(res.state);
       }
     });
@@ -749,7 +716,6 @@
     if (!q) {
       state.searchActive = false;
       state.searchResults = null;
-      renderSidebar();
       renderList();
       return;
     }
@@ -759,7 +725,6 @@
     state.searchResults = res.files || [];
     state.selected.clear();
     state.selectedFolders.clear();
-    renderSidebar();
     renderList();
   }
 
@@ -922,7 +887,6 @@
       if (res.state) {
         state.files = res.state.files || state.files;
         state.folders = res.state.folders || state.folders;
-        renderSidebar();
         if (state.view === 'recent') renderList();
       }
     } finally {
@@ -1077,6 +1041,7 @@
         <p>下载到本地的文件是明文，不再受四库密码保护。</p>
         <p>导出的备份仍是加密数据，拷到另一台电脑后需要原密码才能还原。忘记密码时，备份也不能还原出明文。</p>
         <p>可以新建文件夹，也可以把文件夹直接拖进窗口。文件夹里的文件会加密保存，并保留原来的文件夹结构。</p>
+        <p>文件夹和文件在同一个列表里。双击文件夹进入，用「返回上级」或路径回到上一层。</p>
         <p>搜索只匹配文件名和文件夹名，不搜索正文。</p>
         <p>点击文件后，右侧显示预览。列表仍留在主区域。</p>
         <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB，表格 ${limits.sheetMb} MB，演示 ${limits.slideMb} MB。超出后请下载打开。</p>
@@ -1099,8 +1064,21 @@
     $('btn-download').addEventListener('click', () => downloadSelected());
     $('btn-delete').addEventListener('click', deleteSelected);
     $('btn-move').addEventListener('click', moveSelected);
-    $('btn-new-folder').addEventListener('click', createFolderFlow);
     $('btn-new-folder-main').addEventListener('click', createFolderFlow);
+    $('btn-rename').addEventListener('click', () => {
+      const folderIds = selectedFolderIds();
+      if (folderIds.length !== 1 || selectedFileIds().length) {
+        toast('请选择一个文件夹再重命名。');
+        return;
+      }
+      const folder = folderById(folderIds[0]);
+      if (folder) promptRename(folder);
+    });
+    $('btn-up').addEventListener('click', goUp);
+    $('btn-recent').addEventListener('click', () => {
+      if (state.view === 'recent' && !state.searchActive) showAll();
+      else showRecent();
+    });
     $('btn-restore-auth').addEventListener('click', restoreBackupFlow);
     $('btn-win-min').addEventListener('click', () => api.windowMinimize());
     $('btn-win-max').addEventListener('click', async () => {
@@ -1118,8 +1096,6 @@
     });
     api.windowIsMaximized().then((res) => setMaximizedButton(res && res.maximized));
     api.onWindowState((payload) => setMaximizedButton(payload && payload.maximized));
-    $('nav-all').addEventListener('click', showAll);
-    $('nav-recent').addEventListener('click', showRecent);
     $('btn-more').addEventListener('click', () => { $('more-menu').hidden = !$('more-menu').hidden; });
     $('btn-export').addEventListener('click', () => { $('more-menu').hidden = true; exportBackup(); });
     $('btn-restore').addEventListener('click', () => { $('more-menu').hidden = true; restoreBackupFlow(); });

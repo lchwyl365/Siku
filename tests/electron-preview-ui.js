@@ -591,27 +591,42 @@ async function main() {
       resizer: !!document.getElementById('preview-resizer'),
       windowWidth: window.innerWidth
     })`);
-    if (!(previewSize.width >= 680) || !(previewSize.listWidth >= 320) || !previewSize.resizer) {
+    if (!(previewSize.width >= 680) || !(previewSize.listWidth >= 500) || !previewSize.resizer) {
       throw new Error('preview should open wider by default: ' + JSON.stringify(previewSize));
     }
     await cdp.shot('04-preview-text.png');
     await cdp.shot('36-preview-wide.png');
-    const dragFrom = await cdp.evaluate(`(() => {
-      const box = document.getElementById('preview-resizer').getBoundingClientRect();
-      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + 120) };
-    })()`);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragFrom.x, y: dragFrom.y });
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: dragFrom.x, y: dragFrom.y, button: 'left', buttons: 1, clickCount: 1 });
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragFrom.x - 120, y: dragFrom.y, button: 'left', buttons: 1 });
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragFrom.x - 120, y: dragFrom.y, button: 'left', buttons: 0, clickCount: 1 });
-    await sleep(200);
-    const dragged = await cdp.evaluate(`({
+    async function dragPreview(deltaX) {
+      const from = await cdp.evaluate(`(() => {
+        const box = document.getElementById('preview-resizer').getBoundingClientRect();
+        return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + 120) };
+      })()`);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + deltaX, y: from.y, button: 'left', buttons: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x + deltaX, y: from.y, button: 'left', buttons: 0, clickCount: 1 });
+      await sleep(200);
+    }
+    await dragPreview(80);
+    const narrowed = await cdp.evaluate(`({
       width: document.getElementById('preview-pane').getBoundingClientRect().width,
-      listVisible: !document.getElementById('list-pane').hidden && document.getElementById('file-body').innerText.includes('说明.txt'),
+      listWidth: document.getElementById('list-pane').getBoundingClientRect().width,
+      listVisible: document.getElementById('file-body').innerText.includes('说明.txt'),
       previewHidden: document.getElementById('preview-pane').hidden
     })`);
-    if (!(dragged.width >= previewSize.width + 80) || !dragged.listVisible || dragged.previewHidden) {
-      throw new Error('dragging preview edge should widen preview: ' + JSON.stringify({ previewSize, dragged }));
+    if (!(narrowed.width <= previewSize.width - 40) || !(narrowed.listWidth >= 500) || !narrowed.listVisible || narrowed.previewHidden) {
+      throw new Error('dragging preview edge should narrow preview: ' + JSON.stringify({ previewSize, narrowed }));
+    }
+    await dragPreview(-400);
+    const dragged = await cdp.evaluate(`({
+      width: document.getElementById('preview-pane').getBoundingClientRect().width,
+      listWidth: document.getElementById('list-pane').getBoundingClientRect().width,
+      workspace: document.querySelector('.workspace').getBoundingClientRect().width,
+      listVisible: document.getElementById('file-body').innerText.includes('说明.txt'),
+      previewHidden: document.getElementById('preview-pane').hidden
+    })`);
+    if (!(dragged.width >= narrowed.width + 40) || !(dragged.listWidth >= 499) || dragged.listWidth > 502 || !(dragged.width <= dragged.workspace - 499) || !dragged.listVisible || dragged.previewHidden) {
+      throw new Error('dragging preview edge should stop when the list reaches 500px: ' + JSON.stringify({ narrowed, dragged }));
     }
     const squeezed = await cdp.evaluate(`(() => {
       const tabs = [...document.querySelectorAll('#list-tabs .list-tab')];

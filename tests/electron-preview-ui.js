@@ -313,28 +313,50 @@ async function main() {
       const box = row.getBoundingClientRect();
       return { x: Math.round(box.left + 120), y: Math.round(box.top + box.height / 2) };
     })()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 40, y: 80 });
+    await sleep(150);
+    const beforeHover = await cdp.evaluate(`(() => {
+      const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
+      const name = row.querySelector('.file-name');
+      const cell = row.querySelector('.name-cell');
+      return {
+        nameWidth: name.getBoundingClientRect().width,
+        cellWidth: cell.getBoundingClientRect().width,
+        nameText: name.textContent,
+        actions: getComputedStyle(row.querySelector('.row-actions')).visibility
+      };
+    })()`);
+    await cdp.shot('34-before-hover.png');
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverTarget.x, y: hoverTarget.y });
     await sleep(200);
     const hoverActions = await cdp.evaluate(`(() => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
       const actions = row.querySelector('.row-actions');
       const other = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('资料.pdf'));
+      const name = row.querySelector('.file-name');
+      const cell = row.querySelector('.name-cell');
       const button = actions.querySelector('.row-action');
       const icon = button.querySelector('svg');
       const color = getComputedStyle(button).color;
       const channels = (color.match(/\\d+/g) || []).map(Number);
       return {
-        display: getComputedStyle(actions).display,
-        otherDisplay: getComputedStyle(other.querySelector('.row-actions')).display,
+        visibility: getComputedStyle(actions).visibility,
+        otherVisibility: getComputedStyle(other.querySelector('.row-actions')).visibility,
         labels: [...actions.querySelectorAll('.row-action')].map((btn) => btn.getAttribute('aria-label')).join('|'),
         previewHidden: document.getElementById('preview-pane').hidden,
         color,
         dark: channels.length >= 3 && channels[0] <= 40 && channels[1] <= 40 && channels[2] <= 40,
-        stroke: parseFloat(getComputedStyle(icon).strokeWidth)
+        stroke: parseFloat(getComputedStyle(icon).strokeWidth),
+        nameWidth: name.getBoundingClientRect().width,
+        cellWidth: cell.getBoundingClientRect().width,
+        nameText: name.textContent
       };
     })()`);
-    if (hoverActions.display === 'none' || hoverActions.otherDisplay !== 'none' || hoverActions.labels !== '下载|重命名|移动到|删除' || !hoverActions.previewHidden || !hoverActions.dark || !(hoverActions.stroke >= 2.2)) {
-      throw new Error('row hover actions missing: ' + JSON.stringify(hoverActions));
+    if (beforeHover.actions !== 'hidden' || hoverActions.visibility !== 'visible' || hoverActions.otherVisibility !== 'hidden' || hoverActions.labels !== '下载|重命名|移动到|删除' || !hoverActions.previewHidden || !hoverActions.dark || !(hoverActions.stroke >= 2.2)) {
+      throw new Error('row hover actions missing: ' + JSON.stringify({ beforeHover, hoverActions }));
+    }
+    if (Math.abs(hoverActions.nameWidth - beforeHover.nameWidth) > 0.5 || Math.abs(hoverActions.cellWidth - beforeHover.cellWidth) > 0.5 || hoverActions.nameText !== beforeHover.nameText) {
+      throw new Error('filename width changed when hover actions appeared: ' + JSON.stringify({ beforeHover, hoverActions }));
     }
     await cdp.shot('34-row-actions.png');
     const folderCount = await cdp.evaluate(`({

@@ -203,8 +203,8 @@ tbody tr.selected { background: #eef5ff; }
 .name-cell { display: flex; align-items: center; gap: 8px; min-width: max-content; }
 .file-name { flex: 0 0 auto; white-space: nowrap; }
 .folder-count { color: var(--muted); font-weight: 400; white-space: nowrap; }
-.row-actions { display: none; margin-left: auto; align-items: center; gap: 2px; flex: 0 0 auto; }
-tr:hover .row-actions, tr:focus-within .row-actions { display: inline-flex; }
+.row-actions { display: inline-flex; visibility: hidden; margin-left: auto; align-items: center; gap: 2px; flex: 0 0 118px; width: 118px; }
+tr:hover .row-actions, tr:focus-within .row-actions { visibility: visible; }
 .row-action { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #111418; display: inline-flex; align-items: center; justify-content: center; }
 .row-action:hover { background: #e8f1ff; color: #000; }
 .row-action.danger:hover { background: #fdecea; color: #000; }

@@ -1,0 +1,9 @@
+node_modules/
+release/
+data/
+temp/
+electron-data/
+*.log
+.DS_Store
+Thumbs.db
+tests/.tmp/

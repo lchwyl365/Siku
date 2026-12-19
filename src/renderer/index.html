@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self';" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>云深</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="../../node_modules/pdfjs-dist/build/pdf.min.js"></script>
+</head>
+<body>
+  <div id="auth-view" class="auth-view">
+    <div class="auth-card">
+      <div class="brand-mark">云深</div>
+      <p class="brand-sub">本地加密文件管理</p>
+      <div id="setup-fields" hidden>
+        <label>设置密码</label>
+        <input id="setup-password" type="password" autocomplete="new-password" />
+        <label>确认密码</label>
+        <input id="setup-confirm" type="password" autocomplete="new-password" />
+        <button id="btn-setup" class="primary wide">创建仓库</button>
+      </div>
+      <div id="unlock-fields" hidden>
+        <label>仓库密码</label>
+        <input id="unlock-password" type="password" autocomplete="current-password" />
+        <button id="btn-unlock" class="primary wide">解锁</button>
+      </div>
+      <p id="auth-error" class="error" hidden></p>
+      <p class="hint">忘记密码无法找回。云深不保存密码，也无法在忘记后恢复文件。</p>
+      <p class="hint muted">密码最短 8 位，可使用字母、数字与常见符号。</p>
+    </div>
+  </div>
+
+  <div id="app-view" class="app-view" hidden>
+    <aside class="sidebar">
+      <div class="side-brand">云深</div>
+      <button id="nav-all" class="nav-item active" data-cat="all">全部文件 <span id="count-all" class="count">0</span></button>
+      <button id="nav-uncat" class="nav-item" data-cat="uncategorized">未分类 <span id="count-uncat" class="count">0</span></button>
+      <div class="side-label">分类</div>
+      <div id="cat-list" class="cat-list"></div>
+      <button id="btn-new-cat" class="ghost wide">＋ 新建分类</button>
+      <div class="side-bottom">
+        <label class="autolock"><input id="chk-autolock" type="checkbox" checked /> 15 分钟无操作自动锁定</label>
+        <button id="btn-lock" class="lock-btn">锁定</button>
+      </div>
+    </aside>
+
+    <section class="main">
+      <header class="topbar">
+        <div class="search-wrap">
+          <input id="search" type="search" placeholder="搜索我的文件" />
+          <button id="btn-clear-search" class="icon-btn" title="清除">×</button>
+        </div>
+        <div class="actions">
+          <button id="btn-upload" class="primary">上传</button>
+          <button id="btn-download">下载</button>
+          <button id="btn-delete">删除</button>
+          <button id="btn-move">移动到分类</button>
+          <div class="more">
+            <button id="btn-more">更多</button>
+            <div id="more-menu" class="menu" hidden>
+              <button id="btn-change-pw">修改密码</button>
+              <button id="btn-help">使用说明</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div id="list-pane" class="list-pane">
+        <div class="list-head">
+          <div>
+            <h1 id="scope-title">全部文件</h1>
+            <span id="scope-count" class="muted"></span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-check"><input id="chk-all" type="checkbox" /></th>
+                <th data-sort="name">文件名</th>
+                <th data-sort="category">分类</th>
+                <th data-sort="type">类型</th>
+                <th data-sort="size">大小</th>
+                <th data-sort="addedAt">入库时间</th>
+              </tr>
+            </thead>
+            <tbody id="file-body"></tbody>
+          </table>
+          <div id="empty" class="empty" hidden>
+            <p id="empty-text">还没有文件</p>
+            <button id="btn-empty-upload" class="primary">上传文件</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="preview-pane" class="preview-pane" hidden>
+        <div class="preview-bar">
+          <button id="btn-back">返回列表</button>
+          <strong id="preview-title"></strong>
+          <div class="preview-tools">
+            <button id="btn-zoom-out" hidden>缩小</button>
+            <button id="btn-zoom-in" hidden>放大</button>
+            <button id="btn-prev-page" hidden>上一页</button>
+            <span id="page-label" hidden></span>
+            <button id="btn-next-page" hidden>下一页</button>
+            <button id="btn-preview-download" class="primary">下载</button>
+          </div>
+        </div>
+        <div id="preview-body" class="preview-body"></div>
+      </div>
+    </section>
+  </div>
+
+  <div id="drop-mask" class="drop-mask" hidden>松开以上传文件</div>
+  <div id="toast" class="toast" hidden></div>
+  <div id="busy" class="busy" hidden>
+    <div class="busy-card">
+      <div class="spinner"></div>
+      <p id="busy-text">正在处理…</p>
+    </div>
+  </div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card">
+      <h2 id="modal-title"></h2>
+      <div id="modal-body"></div>
+      <div class="modal-actions">
+        <button id="modal-cancel">取消</button>
+        <button id="modal-ok" class="primary">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

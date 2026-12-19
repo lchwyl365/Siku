@@ -1,0 +1,52 @@
+{
+  "name": "yunshen",
+  "version": "1.0.0",
+  "description": "云深：Windows 绿色便携的本地加密文件管理",
+  "main": "src/main/main.js",
+  "author": "YunShen",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "pack:win": "electron-builder --win dir --x64"
+  },
+  "build": {
+    "appId": "local.yunshen.app",
+    "productName": "云深",
+    "copyright": "云深",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "云深-${version}-win-x64.${ext}",
+      "signAndEditExecutable": false
+    },
+    "extraMetadata": {
+      "main": "src/main/main.js"
+    }
+  },
+  "dependencies": {
+    "iconv-lite": "^0.6.3",
+    "mammoth": "^1.8.0",
+    "pdfjs-dist": "3.11.174",
+    "word-extractor": "^1.0.4"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "^25.1.8"
+  }
+}

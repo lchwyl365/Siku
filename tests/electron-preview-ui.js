@@ -217,6 +217,9 @@ async function main() {
     const nested = path.join(SRC, '资料夹', '子目录');
     fs.mkdirSync(nested, { recursive: true });
     fs.writeFileSync(path.join(nested, '笔记.txt'), '文件夹里的笔记');
+    fs.writeFileSync(path.join(SRC, '资料夹', '甲.txt'), '甲');
+    fs.writeFileSync(path.join(SRC, '资料夹', '乙.txt'), '乙');
+    fs.writeFileSync(path.join(SRC, '资料夹', '丙.txt'), '丙');
     const folderUpload = await cdp.evaluate(`window.yunshen.uploadPaths(${JSON.stringify([path.join(SRC, '资料夹')])}, 'root', {})`);
     if (!folderUpload.ok) throw new Error('folder upload failed');
     if (!upload.ok) throw new Error('upload failed');
@@ -287,6 +290,14 @@ async function main() {
       throw new Error('type icons missing: ' + JSON.stringify(icons));
     }
     if (!icons.list.includes('资料夹')) throw new Error('uploaded folder missing from list');
+    const folderCount = await cdp.evaluate(`({
+      row: [...document.querySelectorAll('#file-body tr')].map((item) => item.innerText).find((text) => text.includes('资料夹')) || '',
+      nestedNamed: document.getElementById('file-body').innerText.includes('共 4 个文件')
+    })`);
+    if (!folderCount.row.includes('资料夹') || !folderCount.row.includes('共 3 个文件') || folderCount.nestedNamed) {
+      throw new Error('folder file count should ignore nested files: ' + JSON.stringify(folderCount));
+    }
+    await cdp.shot('33-folder-count.png');
     await cdp.evaluate(`(async () => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
       const box = row.querySelector('input[type="checkbox"]');
@@ -363,34 +374,49 @@ async function main() {
     const insideFolder = await cdp.evaluate(`({
       title: document.getElementById('scope-title').textContent,
       crumb: document.getElementById('breadcrumb').innerText,
-      upHidden: document.getElementById('btn-up').hidden,
+      crumbHidden: document.getElementById('breadcrumb').hidden,
+      up: !!document.getElementById('btn-up'),
       list: document.getElementById('file-body').innerText
     })`);
-    if (insideFolder.title !== '资料夹' || !insideFolder.list.includes('子目录') || insideFolder.list.includes('说明.txt')) {
+    if (insideFolder.title !== '资料夹' || !insideFolder.list.includes('子目录') || !insideFolder.list.includes('甲.txt') || insideFolder.list.includes('说明.txt')) {
       throw new Error('folder browse failed: ' + JSON.stringify(insideFolder));
     }
-    if (!insideFolder.crumb.includes('全部文件') || !insideFolder.crumb.includes('资料夹')) {
-      throw new Error('folder breadcrumb missing: ' + insideFolder.crumb);
+    if (insideFolder.crumbHidden || !insideFolder.crumb.includes('全部文件') || !insideFolder.crumb.includes('资料夹')) {
+      throw new Error('folder breadcrumb missing: ' + JSON.stringify(insideFolder));
     }
-    if (insideFolder.upHidden) throw new Error('back button missing inside folder');
+    if (insideFolder.up) throw new Error('back button should be removed');
     await cdp.shot('29-folder.png');
     await cdp.evaluate(`(async () => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('子目录'));
       row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
       await new Promise((r) => setTimeout(r, 300));
     })()`);
-    const nestedList = await cdp.evaluate('document.getElementById("file-body").innerText');
-    if (!nestedList.includes('笔记.txt')) throw new Error('nested folder missing file: ' + nestedList);
-    await cdp.evaluate(`document.getElementById('btn-up').click()`);
+    const nestedView = await cdp.evaluate(`({
+      list: document.getElementById('file-body').innerText,
+      crumb: document.getElementById('breadcrumb').innerText
+    })`);
+    if (!nestedView.list.includes('笔记.txt')) throw new Error('nested folder missing file: ' + nestedView.list);
+    if (!nestedView.crumb.includes('全部文件') || !nestedView.crumb.includes('资料夹') || !nestedView.crumb.includes('子目录')) {
+      throw new Error('nested breadcrumb missing: ' + nestedView.crumb);
+    }
+    await cdp.evaluate(`(() => {
+      const btn = [...document.querySelectorAll('#breadcrumb button')].find((item) => item.textContent === '资料夹');
+      if (!btn) throw new Error('parent path missing');
+      btn.click();
+    })()`);
     await sleep(200);
     const backOnce = await cdp.evaluate(`({
       title: document.getElementById('scope-title').textContent,
       list: document.getElementById('file-body').innerText
     })`);
     if (backOnce.title !== '资料夹' || !backOnce.list.includes('子目录')) {
-      throw new Error('back did not return to parent folder: ' + JSON.stringify(backOnce));
+      throw new Error('path did not return to parent folder: ' + JSON.stringify(backOnce));
     }
-    await cdp.evaluate(`document.getElementById('btn-up').click()`);
+    await cdp.evaluate(`(() => {
+      const btn = [...document.querySelectorAll('#breadcrumb button')].find((item) => item.textContent === '全部文件');
+      if (!btn) throw new Error('root path missing');
+      btn.click();
+    })()`);
     await sleep(200);
     const backRoot = await cdp.evaluate('document.getElementById("file-body").innerText');
     if (!backRoot.includes('说明.txt') || !backRoot.includes('资料夹')) {
@@ -626,7 +652,7 @@ async function main() {
       throw new Error('recent list lost modified time column');
     }
     await cdp.shot('28-recent.png');
-    await cdp.evaluate(`document.getElementById('btn-up').click()`);
+    await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="all"]').click()`);
     await sleep(200);
     await cdp.shot('20-preview-closed.png');
     await cdp.shot('03-file-list.png');

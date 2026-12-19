@@ -173,8 +173,6 @@
     const box = $('breadcrumb');
     box.innerHTML = '';
     const insideFolder = !state.searchActive && state.view === 'folder' && state.folderId !== ROOT_ID;
-    const awayFromFolder = state.view === 'recent' || !!TYPE_TABS[state.view] || state.searchActive;
-    $('btn-up').hidden = !(insideFolder || awayFromFolder);
     document.querySelectorAll('#list-tabs .list-tab').forEach((tab) => {
       const key = tab.dataset.tab;
       const active = !state.searchActive && (
@@ -213,16 +211,6 @@
     });
   }
 
-  function goUp() {
-    if (state.searchActive || state.view === 'recent' || TYPE_TABS[state.view]) {
-      showCurrentFolder();
-      return;
-    }
-    const folder = folderById(state.folderId);
-    if (!folder || !folder.parentId || folder.parentId === ROOT_ID) showAll();
-    else openFolder(folder.parentId);
-  }
-
   function renderList() {
     const rows = currentRows();
     const body = $('file-body');
@@ -257,11 +245,17 @@
       const selected = row.rowKind === 'folder' ? state.selectedFolders.has(row.id) : state.selected.has(row.id);
       if (selected) tr.classList.add('selected');
       if (row.rowKind === 'folder') tr.classList.add('folder-row');
-      const sizeText = row.rowKind === 'folder' ? `${row.count || 0} 个文件` : formatSize(row.size);
+      const directCount = row.rowKind === 'folder'
+        ? state.files.filter((file) => file.folderId === row.id).length
+        : 0;
+      const sizeText = row.rowKind === 'folder' ? `${directCount} 个文件` : formatSize(row.size);
       const timeText = formatTime(row.mtime);
+      const nameHtml = row.rowKind === 'folder'
+        ? `<span class="file-name">${escapeHtml(row.name)}</span><span class="folder-count">共 ${directCount} 个文件</span>`
+        : `<span class="file-name">${escapeHtml(row.name)}</span>`;
       tr.innerHTML = `
         <td class="col-check"><input type="checkbox" ${selected ? 'checked' : ''} /></td>
-        <td><div class="name-cell">${iconHtml(row.kind, iconLabel(row.kind))}<span class="file-name">${escapeHtml(row.name)}</span></div></td>
+        <td><div class="name-cell">${iconHtml(row.kind, iconLabel(row.kind))}${nameHtml}</div></td>
         <td>${escapeHtml(row.type || '')}</td>
         <td>${escapeHtml(sizeText)}</td>
         <td>${escapeHtml(timeText)}</td>`;
@@ -1123,7 +1117,8 @@
         <p>下载到本地的文件是明文，不再受四库密码保护。</p>
         <p>导出的备份仍是加密数据，拷到另一台电脑后需要原密码才能还原。忘记密码时，备份也不能还原出明文。</p>
         <p>可以新建文件夹，也可以把文件夹直接拖进窗口。文件夹里的文件会加密保存，并保留原来的文件夹结构。</p>
-        <p>文件夹和文件在同一个列表里。点击或双击文件夹进入，用「返回上级」或路径回到上一层。文件夹不会打开预览。</p>
+        <p>文件夹和文件在同一个列表里。点击或双击文件夹进入。进入子文件夹后，用路径回到上级，例如「全部文件 / 资料夹」。文件夹不会打开预览。</p>
+        <p>文件夹名后面会显示「共 N 个文件」，只统计该文件夹里的文件，不统计子文件夹里的文件。</p>
         <p>勾选复选框只用于多选、下载、删除和移动，不会打开预览。只有点击文件名，才会在右侧预览。</p>
         <p>列表顶部可切换全部、最近、Word、Excel、PPT、SQL、MD、图片。类型页签按修改时间从新到旧排列。</p>
         <p>搜索只匹配文件名和文件夹名，不搜索正文。</p>
@@ -1158,7 +1153,6 @@
       const folder = folderById(folderIds[0]);
       if (folder) promptRename(folder);
     });
-    $('btn-up').addEventListener('click', goUp);
     document.querySelectorAll('#list-tabs .list-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
         const key = tab.dataset.tab;

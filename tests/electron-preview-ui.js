@@ -588,10 +588,11 @@ async function main() {
     const previewSize = await cdp.evaluate(`({
       width: document.getElementById('preview-pane').getBoundingClientRect().width,
       listWidth: document.getElementById('list-pane').getBoundingClientRect().width,
+      workspace: document.querySelector('.workspace').getBoundingClientRect().width,
       resizer: !!document.getElementById('preview-resizer'),
       windowWidth: window.innerWidth
     })`);
-    if (!(previewSize.width >= 680) || !(previewSize.listWidth >= 500) || !previewSize.resizer) {
+    if (!(previewSize.width >= 680) || !(previewSize.listWidth >= previewSize.workspace * 0.4 - 1) || !previewSize.resizer) {
       throw new Error('preview should open wider by default: ' + JSON.stringify(previewSize));
     }
     await cdp.shot('04-preview-text.png');
@@ -614,7 +615,7 @@ async function main() {
       listVisible: document.getElementById('file-body').innerText.includes('说明.txt'),
       previewHidden: document.getElementById('preview-pane').hidden
     })`);
-    if (!(narrowed.width <= previewSize.width - 40) || !(narrowed.listWidth >= 500) || !narrowed.listVisible || narrowed.previewHidden) {
+    if (!(narrowed.width <= previewSize.width - 40) || !(narrowed.listWidth >= previewSize.workspace * 0.4 - 1) || !narrowed.listVisible || narrowed.previewHidden) {
       throw new Error('dragging preview edge should narrow preview: ' + JSON.stringify({ previewSize, narrowed }));
     }
     await dragPreview(-400);
@@ -625,8 +626,9 @@ async function main() {
       listVisible: document.getElementById('file-body').innerText.includes('说明.txt'),
       previewHidden: document.getElementById('preview-pane').hidden
     })`);
-    if (!(dragged.width >= narrowed.width + 40) || !(dragged.listWidth >= 499) || dragged.listWidth > 502 || !(dragged.width <= dragged.workspace - 499) || !dragged.listVisible || dragged.previewHidden) {
-      throw new Error('dragging preview edge should stop when the list reaches 500px: ' + JSON.stringify({ narrowed, dragged }));
+    const listShare = dragged.listWidth / dragged.workspace;
+    if (!(dragged.width >= narrowed.width + 40) || !(listShare >= 0.4 - 0.002) || listShare > 0.41 || !(dragged.width <= dragged.workspace * 0.6 + 2) || !dragged.listVisible || dragged.previewHidden) {
+      throw new Error('dragging preview edge should stop when the list reaches 40% of the main area: ' + JSON.stringify({ narrowed, dragged, listShare }));
     }
     const squeezed = await cdp.evaluate(`(() => {
       const tabs = [...document.querySelectorAll('#list-tabs .list-tab')];

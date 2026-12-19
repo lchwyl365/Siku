@@ -41,7 +41,7 @@
   const PREVIEW_WIDTH_KEY = 'siku-preview-width';
   const PREVIEW_DEFAULT_WIDTH = 720;
   const PREVIEW_MIN_WIDTH = 360;
-  const LIST_MIN_WIDTH = 500;
+  const LIST_MIN_RATIO = 0.4;
 
   function $(id) { return document.getElementById(id); }
 
@@ -1203,7 +1203,7 @@
         <p>鼠标移到某一行时，文件名右侧会出现下载、重命名、移动到、删除图标，图标为黑色加粗。图标出现时文件名宽度不变。顶部搜索框右侧仍保留下载和删除。</p>
         <p>列表顶部可切换全部、最近、Word、Excel、PPT、SQL、MD、图片。类型页签按修改时间从新到旧排列。</p>
         <p>搜索只匹配文件名和文件夹名，不搜索正文。</p>
-        <p>点击文件后，右侧显示预览。列表仍留在主区域。预览默认较宽，拖动预览左侧边缘可以调整宽度。拖动时文件列表至少保留 500 像素宽。预览可以最大化，占满主区域，再还原回原来的宽度。CSV 会按表格显示。PDF 会列出全部页面，用右侧预览的滚动条往下看完全文。</p>
+        <p>点击文件后，右侧显示预览。列表仍留在主区域。预览默认较宽，拖动预览左侧边缘可以调整宽度。拖动时文件列表最少占主区域宽度的 40%。预览可以最大化，占满主区域，再还原回原来的宽度。CSV 会按表格显示。PDF 会列出全部页面，用右侧预览的滚动条往下看完全文。</p>
         <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB，表格 ${limits.sheetMb} MB，演示 ${limits.slideMb} MB。超出后请下载打开。</p>
         <p>仓库占用只统计加密后的仓库数据。</p>
         <p>没有回收站。删除后不能在四库内恢复。</p>`,
@@ -1215,8 +1215,9 @@
   function previewWidthBounds() {
     const workspace = document.querySelector('.workspace');
     const measured = workspace ? workspace.getBoundingClientRect().width : 0;
-    const total = measured >= PREVIEW_MIN_WIDTH + LIST_MIN_WIDTH ? measured : window.innerWidth;
-    const max = Math.max(PREVIEW_MIN_WIDTH, Math.floor(total - LIST_MIN_WIDTH));
+    const total = measured >= PREVIEW_MIN_WIDTH + 1 ? measured : window.innerWidth;
+    const listMin = Math.ceil(total * LIST_MIN_RATIO);
+    const max = Math.max(PREVIEW_MIN_WIDTH, Math.floor(total - listMin));
     return { min: PREVIEW_MIN_WIDTH, max };
   }
 

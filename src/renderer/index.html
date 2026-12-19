@@ -32,40 +32,26 @@
     </header>
 
     <div id="auth-view" class="auth-view">
-      <div class="auth-shelf" aria-hidden="true">
-        <span>经</span><span>史</span><span>子</span><span>集</span>
-        <span>经</span><span>史</span><span>子</span><span>集</span>
-        <span>经</span><span>史</span><span>子</span><span>集</span>
-      </div>
-      <div class="auth-book">
-        <section class="auth-leaf">
-          <img class="auth-seal" src="./icon.png" alt="" />
-          <div class="brand-mark">四库</div>
-          <p class="brand-sub">经史子集，汇于一库</p>
-          <p class="auth-verse">经以载道，史以纪事。<br />子以立言，集以抒情。</p>
-          <div class="auth-cases" aria-hidden="true">
-            <span>经</span><span>史</span><span>子</span><span>集</span>
-          </div>
-        </section>
-        <section class="auth-card">
-          <p class="auth-card-kicker">启函</p>
-          <div id="setup-fields" hidden>
-            <label>设置密码</label>
-            <input id="setup-password" type="password" autocomplete="new-password" />
-            <label>确认密码</label>
-            <input id="setup-confirm" type="password" autocomplete="new-password" />
-            <button id="btn-setup" class="primary wide">创建仓库</button>
-          </div>
-          <div id="unlock-fields" hidden>
-            <label>仓库密码</label>
-            <input id="unlock-password" type="password" autocomplete="current-password" />
-            <button id="btn-unlock" class="primary wide">解锁</button>
-          </div>
-          <p id="auth-error" class="error" hidden></p>
-          <p class="hint">忘记密码无法找回。四库不保存密码，也无法在忘记后恢复文件。</p>
-          <p class="hint muted">密码最短 8 位，可使用字母、数字与常见符号。</p>
-          <button id="btn-restore-auth" class="ghost wide" type="button">从备份还原</button>
-        </section>
+      <div class="auth-card">
+        <img class="auth-logo" src="./icon.png" alt="" />
+        <div class="brand-mark">四库</div>
+        <p class="brand-sub">经史子集，汇于一库</p>
+        <div id="setup-fields" hidden>
+          <label>设置密码</label>
+          <input id="setup-password" type="password" autocomplete="new-password" />
+          <label>确认密码</label>
+          <input id="setup-confirm" type="password" autocomplete="new-password" />
+          <button id="btn-setup" class="primary wide">创建仓库</button>
+        </div>
+        <div id="unlock-fields" hidden>
+          <label>仓库密码</label>
+          <input id="unlock-password" type="password" autocomplete="current-password" />
+          <button id="btn-unlock" class="primary wide">解锁</button>
+        </div>
+        <p id="auth-error" class="error" hidden></p>
+        <p class="hint">忘记密码无法找回。四库不保存密码，也无法在忘记后恢复文件。</p>
+        <p class="hint muted">密码最短 8 位，可使用字母、数字与常见符号。</p>
+        <button id="btn-restore-auth" class="ghost wide" type="button">从备份还原</button>
       </div>
     </div>
 

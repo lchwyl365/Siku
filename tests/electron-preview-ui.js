@@ -120,15 +120,22 @@ async function main() {
     const setupLook = await cdp.evaluate(`({
       mark: document.querySelector('.brand-mark').textContent,
       sub: document.querySelector('.brand-sub').textContent,
-      seal: document.querySelector('.auth-seal') && document.querySelector('.auth-seal').naturalWidth,
-      cases: document.querySelector('.auth-cases') && document.querySelector('.auth-cases').innerText,
+      logo: document.querySelector('.auth-logo') && document.querySelector('.auth-logo').naturalWidth,
       setup: !document.getElementById('setup-fields').hidden,
-      hint: document.querySelector('#auth-view .hint').innerText
+      hint: document.querySelector('#auth-view .hint').innerText,
+      restore: document.getElementById('btn-restore-auth').innerText,
+      classical: !!document.querySelector('.auth-shelf, .auth-book, .auth-cases, .auth-verse, .auth-seal'),
+      button: getComputedStyle(document.getElementById('btn-setup')).backgroundColor,
+      page: getComputedStyle(document.getElementById('auth-view')).backgroundColor
     })`);
-    if (setupLook.mark !== '四库' || setupLook.sub !== '经史子集，汇于一库' || !setupLook.seal || !/经/.test(setupLook.cases) || !setupLook.setup) {
-      throw new Error('setup page missing siku imagery: ' + JSON.stringify(setupLook));
+    if (setupLook.mark !== '四库' || setupLook.sub !== '经史子集，汇于一库' || !setupLook.logo || !setupLook.setup) {
+      throw new Error('setup page incomplete: ' + JSON.stringify(setupLook));
     }
-    if (!/忘记密码无法找回/.test(setupLook.hint)) throw new Error('forgotten password hint missing');
+    if (setupLook.classical) throw new Error('setup page still has classical decoration');
+    if (setupLook.button !== 'rgb(43, 127, 255)') throw new Error('setup button is not blue: ' + setupLook.button);
+    if (!/忘记密码无法找回/.test(setupLook.hint) || setupLook.restore !== '从备份还原') {
+      throw new Error('setup page missing hint or restore');
+    }
     await cdp.shot('01-setup.png');
 
     await cdp.evaluate(`(async () => {
@@ -147,10 +154,15 @@ async function main() {
       unlock: !document.getElementById('unlock-fields').hidden,
       auth: !document.getElementById('auth-view').hidden,
       hint: document.querySelector('#auth-view .hint').innerText,
-      restore: document.getElementById('btn-restore-auth').innerText
+      restore: document.getElementById('btn-restore-auth').innerText,
+      classical: !!document.querySelector('.auth-shelf, .auth-book, .auth-cases, .auth-verse, .auth-seal'),
+      button: getComputedStyle(document.getElementById('btn-unlock')).backgroundColor
     })`);
     if (!unlockLook.unlock || !unlockLook.auth || !/忘记密码无法找回/.test(unlockLook.hint) || unlockLook.restore !== '从备份还原') {
       throw new Error('unlock page incomplete: ' + JSON.stringify(unlockLook));
+    }
+    if (unlockLook.classical || unlockLook.button !== 'rgb(43, 127, 255)') {
+      throw new Error('unlock page is not the office style: ' + JSON.stringify(unlockLook));
     }
     await cdp.shot('10-locked.png');
     await cdp.evaluate(`(async () => {

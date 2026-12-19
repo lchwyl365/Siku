@@ -75,103 +75,39 @@ button.ghost { background: transparent; }
 .hint { font-size: 13px; line-height: 1.5; color: #4e5969; }
 
 .auth-view {
-  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 18% 20%, rgba(255,255,255,.55), transparent 32%),
-    linear-gradient(180deg, #f6efe2 0%, #efe4d0 100%);
-  font-family: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+  background: #f7f8fa;
 }
-.auth-shelf {
-  position: absolute;
-  left: 36px;
-  right: 36px;
-  bottom: 28px;
-  height: 92px;
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 0 18px 10px;
-  border-bottom: 8px solid #8d6a45;
-  opacity: .42;
+.auth-card {
+  width: 380px;
+  background: #fff;
+  border: 1px solid #e6e8eb;
+  border-radius: 8px;
+  padding: 28px 24px 24px;
 }
-.auth-shelf span {
-  flex: 1;
-  height: 72px;
-  border-radius: 3px 3px 0 0;
-  color: #f7f1e4;
-  font-size: 13px;
-  letter-spacing: 2px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  writing-mode: vertical-rl;
-}
-.auth-shelf span:nth-child(4n+1) { background: #6f8f78; height: 78px; }
-.auth-shelf span:nth-child(4n+2) { background: #c4a46a; height: 68px; }
-.auth-shelf span:nth-child(4n+3) { background: #7d8ea3; height: 84px; }
-.auth-shelf span:nth-child(4n) { background: #a65d4e; height: 74px; }
-.auth-book {
-  position: relative;
-  z-index: 1;
-  width: min(860px, calc(100% - 72px));
-  min-height: 460px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  background: #fbf6ec;
-  border: 1px solid #d8c7aa;
-  box-shadow: 0 18px 40px rgba(92, 68, 40, .08);
-}
-.auth-book::before {
-  content: "";
-  position: absolute;
-  top: 18px;
-  bottom: 18px;
-  left: 50%;
-  width: 1px;
-  background: linear-gradient(#efe4d0, #cbb892, #efe4d0);
-}
-.auth-leaf, .auth-card { padding: 36px 34px 32px; }
-.auth-leaf { display: flex; flex-direction: column; justify-content: center; }
-.auth-seal { width: 72px; height: 72px; margin-bottom: 18px; }
-.brand-mark { font-size: 42px; font-weight: 700; letter-spacing: 10px; color: #3c3328; }
-.brand-sub { margin: 8px 0 18px; color: #7a6754; letter-spacing: 2px; }
-.auth-verse { margin: 0 0 22px; color: #6d5c4b; line-height: 1.9; font-size: 15px; }
-.auth-cases { display: flex; gap: 10px; }
-.auth-cases span {
-  width: 42px;
-  height: 42px;
-  border: 1px solid #cbb892;
-  color: #6a5644;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #f7f1e4;
-}
-.auth-card-kicker { margin: 0 0 8px; color: #8c3d32; letter-spacing: 6px; font-size: 13px; }
-.auth-card label { display: block; margin: 12px 0 6px; font-size: 13px; color: #5c4c3c; }
+.auth-logo { width: 40px; height: 40px; display: block; margin-bottom: 12px; }
+.brand-mark { font-size: 22px; font-weight: 600; letter-spacing: 0; }
+.brand-sub { margin: 4px 0 20px; color: #8a919f; font-size: 13px; }
+.auth-card label { display: block; margin: 12px 0 6px; font-size: 13px; color: #1f2329; }
 .auth-card input {
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #d8c7aa;
-  border-radius: 2px;
-  background: #fffdf8;
-  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  padding: 8px 10px;
+  border: 1px solid #e1e4e8;
+  border-radius: 6px;
+  background: #fff;
 }
-.auth-card .primary {
-  margin-top: 18px;
-  padding: 10px;
-  background: #8c3d32;
-  border-color: #8c3d32;
+.auth-card input:focus { outline: none; border-color: #2b7fff; }
+.auth-card .primary { margin-top: 16px; padding: 8px 12px; border-radius: 6px; }
+.auth-card .ghost.wide {
+  margin-top: 8px;
+  border-color: #e1e4e8;
+  background: #fff;
+  color: #1f2329;
 }
-.auth-card .primary:hover { background: #743228; }
-.auth-card .ghost.wide { margin-top: 10px; border-color: #d8c7aa; color: #5c4c3c; background: transparent; }
-.auth-card .hint { color: #6d5c4b; }
 
 .app-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .app-body { display: flex; flex: 1; min-height: 0; }

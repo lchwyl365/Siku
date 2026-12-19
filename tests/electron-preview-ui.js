@@ -340,6 +340,7 @@ async function main() {
       throw new Error('upload actions should sit below the 全部 tab: ' + JSON.stringify(actionPlace));
     }
     await cdp.shot('42-lock-more-top.png');
+    await cdp.shot('43-all-tab-actions.png');
     const hoverTarget = await cdp.evaluate(`(() => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
       row.scrollIntoView({ block: 'center' });
@@ -443,14 +444,18 @@ async function main() {
     const wordTab = await cdp.evaluate(`({
       title: document.getElementById('scope-title').textContent,
       names: [...document.querySelectorAll('#file-body tr')].map((row) => row.innerText),
-      list: document.getElementById('file-body').innerText
+      list: document.getElementById('file-body').innerText,
+      actionsHidden: document.querySelector('.actions').hidden,
+      topOps: ['btn-download', 'btn-delete', 'btn-lock', 'btn-more'].every((id) => !document.getElementById(id).hidden && document.getElementById(id).getBoundingClientRect().width > 0)
     })`);
     if (wordTab.title !== 'Word' || wordTab.names.length !== 2) throw new Error('word tab failed: ' + JSON.stringify(wordTab));
     if (!wordTab.names[0].includes('旧文档.doc') || !wordTab.names[1].includes('文档.docx')) {
       throw new Error('word tab was not sorted by modified time: ' + JSON.stringify(wordTab.names));
     }
     if (/说明\\.txt|资料夹|表格\\.xlsx/.test(wordTab.list)) throw new Error('word tab included other files: ' + wordTab.list);
+    if (!wordTab.actionsHidden || !wordTab.topOps) throw new Error('word tab should hide the upload toolbar: ' + JSON.stringify(wordTab));
     await cdp.shot('31-word-tab.png');
+    await cdp.shot('43-word-tab-no-actions.png');
     for (const [tab, needle, blocked] of [
       ['excel', '表格.xlsx', '说明.txt'],
       ['ppt', '幻灯片.pptx', '说明.txt'],
@@ -460,13 +465,23 @@ async function main() {
     ]) {
       await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="${tab}"]').click()`);
       await sleep(150);
-      const text = await cdp.evaluate('document.getElementById("file-body").innerText');
-      if (!text.includes(needle) || text.includes(blocked) || text.includes('资料夹')) {
-        throw new Error(tab + ' tab failed: ' + text);
+      const tabState = await cdp.evaluate(`({
+        text: document.getElementById('file-body').innerText,
+        actionsHidden: document.querySelector('.actions').hidden,
+        topOps: ['btn-download', 'btn-delete', 'btn-lock', 'btn-more'].every((id) => document.getElementById(id).getBoundingClientRect().width > 0)
+      })`);
+      if (!tabState.text.includes(needle) || tabState.text.includes(blocked) || tabState.text.includes('资料夹')) {
+        throw new Error(tab + ' tab failed: ' + tabState.text);
       }
+      if (!tabState.actionsHidden || !tabState.topOps) throw new Error(tab + ' tab should hide the upload toolbar: ' + JSON.stringify(tabState));
     }
     await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="all"]').click()`);
     await sleep(150);
+    const allAgain = await cdp.evaluate(`({
+      actionsHidden: document.querySelector('.actions').hidden,
+      uploadVisible: document.getElementById('btn-upload').getBoundingClientRect().width > 0
+    })`);
+    if (allAgain.actionsHidden || !allAgain.uploadVisible) throw new Error('全部 tab should show the upload toolbar again: ' + JSON.stringify(allAgain));
     await cdp.shot('03-file-list.png');
     await cdp.evaluate(`(async () => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('资料夹'));
@@ -487,6 +502,11 @@ async function main() {
       throw new Error('folder breadcrumb missing: ' + JSON.stringify(insideFolder));
     }
     if (insideFolder.up) throw new Error('back button should be removed');
+    const folderActions = await cdp.evaluate(`({
+      actionsHidden: document.querySelector('.actions').hidden,
+      allActive: document.querySelector('#list-tabs [data-tab="all"]').classList.contains('active')
+    })`);
+    if (folderActions.actionsHidden || !folderActions.allActive) throw new Error('folder view under 全部 should keep the upload toolbar: ' + JSON.stringify(folderActions));
     await cdp.shot('29-folder.png');
     await cdp.evaluate(`(async () => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('子目录'));
@@ -877,9 +897,17 @@ async function main() {
     if (!recentText.includes('修改时间') && !(await cdp.evaluate(`[...document.querySelectorAll('th')].some((th) => th.innerText.includes('修改时间'))`))) {
       throw new Error('recent list lost modified time column');
     }
+    const recentActions = await cdp.evaluate(`({
+      actionsHidden: document.querySelector('.actions').hidden,
+      topOps: ['btn-download', 'btn-delete', 'btn-lock', 'btn-more'].every((id) => document.getElementById(id).getBoundingClientRect().width > 0)
+    })`);
+    if (!recentActions.actionsHidden || !recentActions.topOps) throw new Error('recent tab should hide the upload toolbar: ' + JSON.stringify(recentActions));
     await cdp.shot('28-recent.png');
+    await cdp.shot('43-recent-tab-no-actions.png');
     await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="all"]').click()`);
     await sleep(200);
+    const restoredActions = await cdp.evaluate('!document.querySelector(".actions").hidden && document.getElementById("btn-upload").getBoundingClientRect().width > 0');
+    if (!restoredActions) throw new Error('returning to 全部 should show the upload toolbar');
     await cdp.shot('20-preview-closed.png');
     await cdp.shot('03-file-list.png');
 

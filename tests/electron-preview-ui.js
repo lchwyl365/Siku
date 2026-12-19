@@ -232,8 +232,8 @@ async function main() {
     if (brand.title !== '四库' || brand.side !== '四库' || brand.mark !== '四库' || brand.sub !== '经史子集，汇于一库') {
       throw new Error('product name not updated: ' + JSON.stringify(brand));
     }
-    if (!/程序/.test(chrome.usage) || !/仓库/.test(chrome.usage)) throw new Error('usage labels missing: ' + chrome.usage);
-    if (/程序\s+0 B/.test(chrome.usage) || /程序\s+计算中/.test(chrome.usage)) throw new Error('program usage missing: ' + chrome.usage);
+    if (/程序/.test(chrome.usage)) throw new Error('program usage should be hidden: ' + chrome.usage);
+    if (!/仓库/.test(chrome.usage) || /仓库\s+计算中/.test(chrome.usage)) throw new Error('vault usage missing: ' + chrome.usage);
     await cdp.shot('14-window-tabs.png');
 
     async function visiblePreviewText() {

@@ -842,7 +842,6 @@
   async function refreshUsage() {
     const res = await api.usage();
     if (!res.ok || !res.usage) return;
-    $('usage-program').textContent = formatSize(res.usage.programBytes || 0);
     $('usage-vault').textContent = formatSize(res.usage.vaultBytes || 0);
   }
 
@@ -955,7 +954,7 @@
         <p>导出的备份仍是加密数据，拷到另一台电脑后需要原密码才能还原。忘记密码时，备份也不能还原出明文。</p>
         <p>搜索只匹配文件名和分类名，不搜索正文。</p>
         <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB，表格 ${limits.sheetMb} MB，演示 ${limits.slideMb} MB。超出后请下载打开。</p>
-        <p>程序占用和仓库占用分开计算。仓库占用只统计加密后的仓库数据。</p>
+        <p>仓库占用只统计加密后的仓库数据。</p>
         <p>首版不支持文件夹上传，也没有回收站。</p>`,
       hideCancel: true,
       onOk: () => true

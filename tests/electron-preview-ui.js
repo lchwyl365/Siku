@@ -309,6 +309,29 @@ async function main() {
     if (!topOps.downloadRightOfSearch || !topOps.deleteRightOfDownload || !topOps.nearRight || topOps.inActions) {
       throw new Error('download and delete should sit on the right of search: ' + JSON.stringify(topOps));
     }
+    const actionPlace = await cdp.evaluate(`(() => {
+      const tab = document.querySelector('#list-tabs [data-tab="all"]').getBoundingClientRect();
+      const search = document.querySelector('.search-wrap').getBoundingClientRect();
+      const ids = ['btn-upload', 'btn-upload-folder', 'btn-new-folder-main', 'btn-rename', 'btn-move', 'btn-lock', 'btn-more'];
+      const buttons = ids.map((id) => {
+        const el = document.getElementById(id);
+        const box = el.getBoundingClientRect();
+        return { id, text: el.textContent.trim(), top: box.top, left: box.left };
+      });
+      return {
+        labels: buttons.map((item) => item.text).join('|'),
+        belowTab: buttons.every((item) => item.top >= tab.bottom - 1),
+        belowSearch: buttons.every((item) => item.top >= search.bottom - 1),
+        inTopbar: !!document.querySelector('.topbar .actions'),
+        inList: ids.every((id) => !!document.querySelector('#list-pane #' + id)),
+        downloadInTop: !!document.querySelector('.topbar #btn-download'),
+        deleteInTop: !!document.querySelector('.topbar #btn-delete')
+      };
+    })()`);
+    if (actionPlace.labels !== '上传|上传文件夹|新建文件夹|重命名|移动到|锁定|更多' || !actionPlace.belowTab || !actionPlace.belowSearch || actionPlace.inTopbar || !actionPlace.inList || !actionPlace.downloadInTop || !actionPlace.deleteInTop) {
+      throw new Error('upload actions should sit below the 全部 tab: ' + JSON.stringify(actionPlace));
+    }
+    await cdp.shot('41-actions-under-tabs.png');
     const hoverTarget = await cdp.evaluate(`(() => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
       row.scrollIntoView({ block: 'center' });

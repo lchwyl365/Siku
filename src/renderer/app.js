@@ -6,6 +6,14 @@
   const unlockFields = document.getElementById('unlock-fields');
   const authError = document.getElementById('auth-error');
   const ROOT_ID = 'root';
+  const TYPE_TABS = {
+    word: { title: 'Word', exts: ['.doc', '.docx'] },
+    excel: { title: 'Excel', exts: ['.xls', '.xlsx'] },
+    ppt: { title: 'PPT', exts: ['.ppt', '.pptx'] },
+    sql: { title: 'SQL', exts: ['.sql'] },
+    md: { title: 'MD', exts: ['.md', '.markdown'] },
+    image: { title: '图片', exts: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'] }
+  };
   const state = {
     unlocked: false,
     files: [],
@@ -24,7 +32,6 @@
     previewFile: null,
     previewViewer: null,
     pdfDoc: null,
-    pdfPage: 1,
     zoom: 1,
     limits: null,
     previewToken: 0
@@ -141,6 +148,13 @@
         .map((file) => ({ ...file, rowKind: 'file' }))
         .sort((a, b) => new Date(b.lastUsedAt) - new Date(a.lastUsedAt));
     }
+    if (TYPE_TABS[state.view]) {
+      const exts = TYPE_TABS[state.view].exts;
+      return state.files
+        .filter((file) => exts.includes(String(file.ext || '').toLowerCase()))
+        .map((file) => ({ ...file, rowKind: 'file' }))
+        .sort(compareRows);
+    }
     const parentId = state.view === 'folder' ? state.folderId : ROOT_ID;
     const folders = childFolders(parentId).map((folder) => ({
       ...folder,
@@ -159,8 +173,18 @@
     const box = $('breadcrumb');
     box.innerHTML = '';
     const insideFolder = !state.searchActive && state.view === 'folder' && state.folderId !== ROOT_ID;
-    $('btn-up').hidden = !(insideFolder || state.view === 'recent' || state.searchActive);
-    $('btn-recent').classList.toggle('active', !state.searchActive && state.view === 'recent');
+    const awayFromFolder = state.view === 'recent' || !!TYPE_TABS[state.view] || state.searchActive;
+    $('btn-up').hidden = !(insideFolder || awayFromFolder);
+    document.querySelectorAll('#list-tabs .list-tab').forEach((tab) => {
+      const key = tab.dataset.tab;
+      const active = !state.searchActive && (
+        key === 'all'
+          ? state.view === 'all' || state.view === 'folder'
+          : state.view === key
+      );
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
     if (!insideFolder) {
       box.hidden = true;
       return;
@@ -190,8 +214,8 @@
   }
 
   function goUp() {
-    if (state.searchActive || state.view === 'recent') {
-      showAll();
+    if (state.searchActive || state.view === 'recent' || TYPE_TABS[state.view]) {
+      showCurrentFolder();
       return;
     }
     const folder = folderById(state.folderId);
@@ -206,6 +230,7 @@
     let title = '全部文件';
     if (state.searchActive) title = '搜索结果';
     else if (state.view === 'recent') title = '最近';
+    else if (TYPE_TABS[state.view]) title = TYPE_TABS[state.view].title;
     else if (state.view === 'folder') title = (folderById(state.folderId) || {}).name || '文件夹';
     $('scope-title').textContent = title;
     const fileCount = rows.filter((row) => row.rowKind === 'file').length;
@@ -219,8 +244,9 @@
       empty.hidden = false;
       if (state.searchActive) $('empty-text').textContent = '没有找到匹配的文件';
       else if (state.view === 'recent') $('empty-text').textContent = '还没有最近打开或使用的文件';
+      else if (TYPE_TABS[state.view]) $('empty-text').textContent = '没有这类文件';
       else $('empty-text').textContent = '这里还没有文件，可以上传文件或文件夹';
-      $('btn-empty-upload').hidden = state.searchActive || state.view === 'recent';
+      $('btn-empty-upload').hidden = state.searchActive || state.view === 'recent' || !!TYPE_TABS[state.view];
     } else {
       empty.hidden = true;
     }
@@ -299,9 +325,38 @@
   }
 
   function uploadFolderId() {
-    if (state.searchActive || state.view === 'recent') return ROOT_ID;
+    if (state.searchActive || state.view === 'recent' || TYPE_TABS[state.view]) {
+      return state.folderId && state.folderId !== ROOT_ID ? state.folderId : ROOT_ID;
+    }
     if (state.view === 'folder') return state.folderId;
     return ROOT_ID;
+  }
+
+  function showCurrentFolder() {
+    state.searchActive = false;
+    state.search = '';
+    $('search').value = '';
+    state.selected.clear();
+    state.selectedFolders.clear();
+    if (state.folderId && state.folderId !== ROOT_ID && folderById(state.folderId)) state.view = 'folder';
+    else {
+      state.view = 'all';
+      state.folderId = ROOT_ID;
+    }
+    renderList();
+  }
+
+  function showTypeTab(tab) {
+    state.view = tab;
+    state.searchActive = false;
+    state.search = '';
+    $('search').value = '';
+    state.selected.clear();
+    state.selectedFolders.clear();
+    state.sortKey = 'mtime';
+    state.sortDir = 'desc';
+    closePreview(false);
+    renderList();
   }
 
   function showAll() {
@@ -317,7 +372,6 @@
 
   function showRecent() {
     state.view = 'recent';
-    state.folderId = ROOT_ID;
     state.searchActive = false;
     state.search = '';
     $('search').value = '';
@@ -732,6 +786,9 @@
     if (state.previewViewer && typeof state.previewViewer.destroy === 'function') {
       try { state.previewViewer.destroy(); } catch {}
     }
+    if (state.pdfDoc && typeof state.pdfDoc.destroy === 'function') {
+      try { state.pdfDoc.destroy(); } catch {}
+    }
     state.previewViewer = null;
     state.pdfDoc = null;
     state.previewFile = null;
@@ -742,7 +799,7 @@
     destroyPreviewResources();
     $('preview-pane').hidden = true;
     $('preview-body').innerHTML = '';
-    $('preview-body').classList.remove('office');
+    $('preview-body').classList.remove('office', 'pdf-scroll');
     if (notifyMain) await api.closePreview();
   }
 
@@ -756,8 +813,6 @@
   function resetPreviewTools() {
     $('btn-zoom-in').hidden = true;
     $('btn-zoom-out').hidden = true;
-    $('btn-prev-page').hidden = true;
-    $('btn-next-page').hidden = true;
     $('page-label').hidden = true;
   }
 
@@ -813,7 +868,7 @@
 
   async function renderPreview(preview) {
     const body = $('preview-body');
-    body.classList.remove('office');
+    body.classList.remove('office', 'pdf-scroll');
     body.innerHTML = '';
     resetPreviewTools();
     if (preview.kind === 'image') {
@@ -896,35 +951,54 @@
 
   async function renderPdf(dataBase64) {
     if (!window.pdfjsLib) {
-      toast('PDF 预览组件未能加载。');
-      return;
+      throw new Error('PDF 预览组件未能加载。');
     }
     pdfjsLib.GlobalWorkerOptions.workerSrc = '../../node_modules/pdfjs-dist/build/pdf.worker.min.js';
+    const token = state.previewToken;
     const doc = await pdfjsLib.getDocument({ data: base64ToBytes(dataBase64) }).promise;
+    if (token !== state.previewToken) {
+      if (typeof doc.destroy === 'function') doc.destroy();
+      return;
+    }
     state.pdfDoc = doc;
-    state.pdfPage = 1;
-    $('btn-prev-page').hidden = false;
-    $('btn-next-page').hidden = false;
+    const body = $('preview-body');
+    body.classList.add('pdf-scroll');
+    body.innerHTML = '';
+    const list = document.createElement('div');
+    list.className = 'pdf-pages';
+    body.append(list);
     $('page-label').hidden = false;
-    await drawPdfPage();
+    $('page-label').textContent = `共 ${doc.numPages} 页`;
+    const first = await doc.getPage(1);
+    const sample = first.getViewport({ scale: 1.15 });
+    const placeholderHeight = Math.max(240, Math.round(sample.height));
+    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+      const wrap = document.createElement('div');
+      wrap.className = 'pdf-page';
+      wrap.dataset.page = String(pageNumber);
+      wrap.style.minHeight = placeholderHeight + 'px';
+      list.append(wrap);
+    }
+    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+      if (token !== state.previewToken || state.pdfDoc !== doc) return;
+      await drawPdfPage(doc, pageNumber);
+    }
+    if (token === state.previewToken) body.scrollTop = 0;
   }
 
-  async function drawPdfPage() {
-    if (!state.pdfDoc) return;
-    const page = await state.pdfDoc.getPage(state.pdfPage);
+  async function drawPdfPage(doc, pageNumber) {
+    const wrap = $('preview-body').querySelector(`.pdf-page[data-page="${pageNumber}"]`);
+    if (!wrap) return;
+    const page = await doc.getPage(pageNumber);
     const viewport = page.getViewport({ scale: 1.15 });
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     canvas.width = viewport.width;
     canvas.height = viewport.height;
     await page.render({ canvasContext: ctx, viewport }).promise;
-    const wrap = document.createElement('div');
-    wrap.className = 'pdf-page';
+    wrap.innerHTML = '';
+    wrap.style.minHeight = '';
     wrap.append(canvas);
-    const body = $('preview-body');
-    body.innerHTML = '';
-    body.append(wrap);
-    $('page-label').textContent = `${state.pdfPage} / ${state.pdfDoc.numPages}`;
   }
 
   async function refreshUsage() {
@@ -1042,8 +1116,9 @@
         <p>导出的备份仍是加密数据，拷到另一台电脑后需要原密码才能还原。忘记密码时，备份也不能还原出明文。</p>
         <p>可以新建文件夹，也可以把文件夹直接拖进窗口。文件夹里的文件会加密保存，并保留原来的文件夹结构。</p>
         <p>文件夹和文件在同一个列表里。双击文件夹进入，用「返回上级」或路径回到上一层。</p>
+        <p>列表顶部可切换全部、最近、Word、Excel、PPT、SQL、MD、图片。类型页签按修改时间从新到旧排列。</p>
         <p>搜索只匹配文件名和文件夹名，不搜索正文。</p>
-        <p>点击文件后，右侧显示预览。列表仍留在主区域。</p>
+        <p>点击文件后，右侧显示预览。列表仍留在主区域。PDF 会列出全部页面，用右侧预览的滚动条往下看完全文。</p>
         <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB，表格 ${limits.sheetMb} MB，演示 ${limits.slideMb} MB。超出后请下载打开。</p>
         <p>仓库占用只统计加密后的仓库数据。</p>
         <p>没有回收站。删除后不能在四库内恢复。</p>`,
@@ -1075,9 +1150,13 @@
       if (folder) promptRename(folder);
     });
     $('btn-up').addEventListener('click', goUp);
-    $('btn-recent').addEventListener('click', () => {
-      if (state.view === 'recent' && !state.searchActive) showAll();
-      else showRecent();
+    document.querySelectorAll('#list-tabs .list-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const key = tab.dataset.tab;
+        if (key === 'all') showCurrentFolder();
+        else if (key === 'recent') showRecent();
+        else showTypeTab(key);
+      });
     });
     $('btn-restore-auth').addEventListener('click', restoreBackupFlow);
     $('btn-win-min').addEventListener('click', () => api.windowMinimize());
@@ -1123,18 +1202,6 @@
       state.zoom = Math.max(0.2, (state.zoom || 1) - 0.2);
       const img = $('preview-body').querySelector('.preview-image');
       if (img) img.style.width = (state.zoom * 100) + '%';
-    });
-    $('btn-prev-page').addEventListener('click', async () => {
-      if (state.pdfPage > 1) {
-        state.pdfPage -= 1;
-        await drawPdfPage();
-      }
-    });
-    $('btn-next-page').addEventListener('click', async () => {
-      if (state.pdfDoc && state.pdfPage < state.pdfDoc.numPages) {
-        state.pdfPage += 1;
-        await drawPdfPage();
-      }
     });
     let searchTimer = null;
     $('search').addEventListener('input', () => {

@@ -94,6 +94,7 @@ async function waitPage() {
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(SRC, '说明.txt'), '云深中文预览测试');
+  fs.writeFileSync(path.join(SRC, '笔记.md'), '# 云深笔记\n');
   fs.writeFileSync(path.join(SRC, '照片.png'), png1x1());
   fs.writeFileSync(path.join(SRC, '文档.docx'), makeDocx('合同正文可以阅读'));
   fs.writeFileSync(path.join(SRC, '资料.pdf'), makePdf('YunShen'));
@@ -196,8 +197,11 @@ async function main() {
       await new Promise(r => setTimeout(r, 800));
     })()`);
 
+    fs.utimesSync(path.join(SRC, '文档.docx'), new Date('2024-01-01T00:00:00Z'), new Date('2024-01-01T00:00:00Z'));
+    fs.utimesSync(path.join(SRC, '旧文档.doc'), new Date('2025-06-01T00:00:00Z'), new Date('2025-06-01T00:00:00Z'));
     const upload = await cdp.evaluate(`window.yunshen.uploadPaths(${JSON.stringify([
       path.join(SRC, '说明.txt'),
+      path.join(SRC, '笔记.md'),
       path.join(SRC, '照片.png'),
       path.join(SRC, '文档.docx'),
       path.join(SRC, '资料.pdf'),
@@ -242,7 +246,7 @@ async function main() {
       max: !!document.getElementById('btn-win-max'),
       close: !!document.getElementById('btn-win-close'),
       more: document.getElementById('more-menu').textContent,
-      recentBtn: document.getElementById('btn-recent') && document.getElementById('btn-recent').innerText,
+      listTabs: [...document.querySelectorAll('#list-tabs .list-tab')].map((tab) => tab.innerText).join('|'),
       usage: document.getElementById('usage-box').innerText,
       bodyText: document.body.innerText,
       headers: [...document.querySelectorAll('th')].map((th) => th.innerText).join('|'),
@@ -258,7 +262,7 @@ async function main() {
     if (!chrome.min || !chrome.max || !chrome.close) throw new Error('window buttons missing');
     if (!/导出备份/.test(chrome.more) || !/还原备份/.test(chrome.more)) throw new Error('backup actions missing from more menu');
     if (chrome.sidebar) throw new Error('left sidebar should be removed');
-    if (chrome.recentBtn !== '最近') throw new Error('recent button missing');
+    if (chrome.listTabs !== '全部|最近|Word|Excel|PPT|SQL|MD|图片') throw new Error('list tabs missing: ' + chrome.listTabs);
     if (chrome.tabs) throw new Error('preview tabs should be removed');
     if (/未分类|移动到分类|入库时间/.test(chrome.bodyText)) throw new Error('category ui still visible');
     if (!chrome.headers.includes('修改时间')) throw new Error('modified time column missing: ' + chrome.headers);
@@ -273,6 +277,36 @@ async function main() {
       throw new Error('type icons missing: ' + JSON.stringify(icons));
     }
     if (!icons.list.includes('资料夹')) throw new Error('uploaded folder missing from list');
+    await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="word"]').click()`);
+    await sleep(200);
+    const wordTab = await cdp.evaluate(`({
+      title: document.getElementById('scope-title').textContent,
+      names: [...document.querySelectorAll('#file-body tr')].map((row) => row.innerText),
+      list: document.getElementById('file-body').innerText
+    })`);
+    if (wordTab.title !== 'Word' || wordTab.names.length !== 2) throw new Error('word tab failed: ' + JSON.stringify(wordTab));
+    if (!wordTab.names[0].includes('旧文档.doc') || !wordTab.names[1].includes('文档.docx')) {
+      throw new Error('word tab was not sorted by modified time: ' + JSON.stringify(wordTab.names));
+    }
+    if (/说明\\.txt|资料夹|表格\\.xlsx/.test(wordTab.list)) throw new Error('word tab included other files: ' + wordTab.list);
+    await cdp.shot('31-word-tab.png');
+    for (const [tab, needle, blocked] of [
+      ['excel', '表格.xlsx', '说明.txt'],
+      ['ppt', '幻灯片.pptx', '说明.txt'],
+      ['sql', '查询.sql', '说明.txt'],
+      ['md', '笔记.md', '说明.txt'],
+      ['image', '照片.png', '说明.txt']
+    ]) {
+      await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="${tab}"]').click()`);
+      await sleep(150);
+      const text = await cdp.evaluate('document.getElementById("file-body").innerText');
+      if (!text.includes(needle) || text.includes(blocked) || text.includes('资料夹')) {
+        throw new Error(tab + ' tab failed: ' + text);
+      }
+    }
+    await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="all"]').click()`);
+    await sleep(150);
+    await cdp.shot('03-file-list.png');
     await cdp.evaluate(`(async () => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('资料夹'));
       row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
@@ -418,18 +452,32 @@ async function main() {
     await backToFiles();
 
     await openNamed('资料.pdf');
-    await sleep(800);
-    const pdfOk = await cdp.evaluate('!!document.querySelector("#preview-pane:not([hidden]) .pdf-page canvas")');
-    if (!pdfOk) {
-      const body = await visiblePreviewText();
-      throw new Error('pdf ui preview failed: ' + body);
+    for (let i = 0; i < 20; i += 1) {
+      const ready = await cdp.evaluate('document.querySelectorAll("#preview-pane:not([hidden]) .pdf-page canvas").length');
+      if (ready >= 2) break;
+      await sleep(200);
     }
-    const pageLabel = await cdp.evaluate('document.getElementById("page-label").textContent');
-    if (!/1\s*\/\s*2/.test(pageLabel)) throw new Error('pdf page label: ' + pageLabel);
-    await cdp.evaluate('document.getElementById("btn-next-page").click()');
-    await sleep(500);
-    const page2 = await cdp.evaluate('document.getElementById("page-label").textContent');
-    if (!/2\s*\/\s*2/.test(page2)) throw new Error('pdf page 2 failed: ' + page2);
+    const pdfScroll = await cdp.evaluate(`(() => {
+      const body = document.getElementById('preview-body');
+      const pages = [...document.querySelectorAll('#preview-pane:not([hidden]) .pdf-page canvas')];
+      const before = body.scrollTop;
+      body.scrollTop = body.scrollHeight;
+      return {
+        pages: pages.length,
+        label: document.getElementById('page-label').textContent,
+        next: !!document.getElementById('btn-next-page'),
+        canScroll: body.scrollHeight > body.clientHeight + 8,
+        scrolled: body.scrollTop > before,
+        overflow: getComputedStyle(body).overflowY
+      };
+    })()`);
+    if (pdfScroll.pages !== 2 || !/2\s*页/.test(pdfScroll.label) || pdfScroll.next) {
+      const body = await visiblePreviewText();
+      throw new Error('pdf ui preview failed: ' + JSON.stringify(pdfScroll) + ' ' + body);
+    }
+    if (!pdfScroll.canScroll || !pdfScroll.scrolled || !/auto|scroll/.test(pdfScroll.overflow)) {
+      throw new Error('pdf preview cannot scroll to later pages: ' + JSON.stringify(pdfScroll));
+    }
     await cdp.shot('06-preview-pdf.png');
     await backToFiles();
 
@@ -521,7 +569,7 @@ async function main() {
     })`);
     if (!closed.hidden) throw new Error('preview did not close');
     if (!closed.list.includes('说明.txt')) throw new Error('file list disappeared after closing preview');
-    await cdp.evaluate(`document.getElementById('btn-recent').click()`);
+    await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="recent"]').click()`);
     await sleep(200);
     const recentText = await cdp.evaluate('document.getElementById("file-body").innerText');
     if (!recentText.includes('说明.txt')) throw new Error('recent list missing opened file: ' + recentText);

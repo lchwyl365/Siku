@@ -106,11 +106,20 @@
         <div class="workspace">
           <div id="list-pane" class="list-pane">
             <div class="list-head">
+              <div id="list-tabs" class="list-tabs" role="tablist">
+                <button type="button" class="list-tab active" data-tab="all" role="tab">全部</button>
+                <button type="button" class="list-tab" data-tab="recent" role="tab">最近</button>
+                <button type="button" class="list-tab" data-tab="word" role="tab">Word</button>
+                <button type="button" class="list-tab" data-tab="excel" role="tab">Excel</button>
+                <button type="button" class="list-tab" data-tab="ppt" role="tab">PPT</button>
+                <button type="button" class="list-tab" data-tab="sql" role="tab">SQL</button>
+                <button type="button" class="list-tab" data-tab="md" role="tab">MD</button>
+                <button type="button" class="list-tab" data-tab="image" role="tab">图片</button>
+              </div>
               <div class="list-head-row">
                 <button id="btn-up" type="button" hidden>返回上级</button>
                 <h1 id="scope-title">全部文件</h1>
                 <span id="scope-count" class="muted"></span>
-                <button id="btn-recent" type="button" class="ghost">最近</button>
               </div>
               <div id="breadcrumb" class="breadcrumb"></div>
             </div>
@@ -143,9 +152,7 @@
               <div class="preview-tools">
                 <button type="button" id="btn-zoom-out" hidden>缩小</button>
                 <button type="button" id="btn-zoom-in" hidden>放大</button>
-                <button type="button" id="btn-prev-page" hidden>上一页</button>
                 <span id="page-label" class="page-label" hidden></span>
-                <button type="button" id="btn-next-page" hidden>下一页</button>
                 <button type="button" id="btn-preview-download" class="primary">下载</button>
                 <button type="button" id="btn-preview-close">关闭</button>
               </div>

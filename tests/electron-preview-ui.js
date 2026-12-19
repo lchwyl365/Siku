@@ -263,6 +263,15 @@ async function main() {
     if (!/导出备份/.test(chrome.more) || !/还原备份/.test(chrome.more)) throw new Error('backup actions missing from more menu');
     if (chrome.sidebar) throw new Error('left sidebar should be removed');
     if (chrome.listTabs !== '全部|最近|Word|Excel|PPT|SQL|MD|图片') throw new Error('list tabs missing: ' + chrome.listTabs);
+    const searchLook = await cdp.evaluate(`({
+      width: document.querySelector('.search-wrap').getBoundingClientRect().width,
+      placeholder: document.getElementById('search').placeholder,
+      sidebar: !!document.querySelector('.sidebar'),
+      preview: !!document.getElementById('preview-pane')
+    })`);
+    if (!(searchLook.width >= 560) || searchLook.placeholder !== '搜索文件或文件夹' || searchLook.sidebar || !searchLook.preview) {
+      throw new Error('search or file list chrome incomplete: ' + JSON.stringify(searchLook));
+    }
     if (chrome.tabs) throw new Error('preview tabs should be removed');
     if (/未分类|移动到分类|入库时间/.test(chrome.bodyText)) throw new Error('category ui still visible');
     if (!chrome.headers.includes('修改时间')) throw new Error('modified time column missing: ' + chrome.headers);

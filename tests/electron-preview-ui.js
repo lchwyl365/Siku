@@ -177,6 +177,8 @@ async function main() {
       document.getElementById('btn-lock').click();
       await new Promise(r => setTimeout(r, 500));
     })()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 8, y: 8 });
+    await sleep(50);
     const unlockLook = await cdp.evaluate(`({
       unlock: !document.getElementById('unlock-fields').hidden,
       auth: !document.getElementById('auth-view').hidden,
@@ -644,6 +646,40 @@ async function main() {
       throw new Error('widened preview squeezed the file list: ' + JSON.stringify(squeezed));
     }
     await cdp.shot('37-preview-resized.png');
+    await cdp.shot('38-preview-before-max.png');
+    const beforeMax = await cdp.evaluate(`({
+      width: document.getElementById('preview-pane').getBoundingClientRect().width,
+      listHidden: getComputedStyle(document.getElementById('list-pane')).display === 'none',
+      label: document.getElementById('btn-preview-max').textContent
+    })`);
+    await cdp.evaluate(`document.getElementById('btn-preview-max').click()`);
+    await sleep(200);
+    const maximized = await cdp.evaluate(`({
+      width: document.getElementById('preview-pane').getBoundingClientRect().width,
+      workspace: document.querySelector('.workspace').getBoundingClientRect().width,
+      listHidden: getComputedStyle(document.getElementById('list-pane')).display === 'none',
+      previewHidden: document.getElementById('preview-pane').hidden,
+      label: document.getElementById('btn-preview-max').textContent,
+      text: document.getElementById('preview-pane').innerText
+    })`);
+    if (maximized.previewHidden || !maximized.listHidden || maximized.label !== '还原' || !(maximized.width >= maximized.workspace - 2) || !maximized.text.includes('云深中文预览测试')) {
+      throw new Error('preview maximize should fill the main area: ' + JSON.stringify(maximized));
+    }
+    await cdp.shot('38-preview-maximized.png');
+    await cdp.evaluate(`document.getElementById('btn-preview-max').click()`);
+    await sleep(200);
+    const restored = await cdp.evaluate(`({
+      width: document.getElementById('preview-pane').getBoundingClientRect().width,
+      listHidden: getComputedStyle(document.getElementById('list-pane')).display === 'none',
+      listHasFile: document.getElementById('file-body').innerText.includes('说明.txt'),
+      label: document.getElementById('btn-preview-max').textContent,
+      previewHidden: document.getElementById('preview-pane').hidden,
+      resizer: getComputedStyle(document.getElementById('preview-resizer')).display !== 'none'
+    })`);
+    if (restored.previewHidden || restored.listHidden || !restored.listHasFile || restored.label !== '最大化' || !restored.resizer || Math.abs(restored.width - beforeMax.width) > 2) {
+      throw new Error('preview restore should return to the previous width: ' + JSON.stringify({ beforeMax, restored }));
+    }
+    await cdp.shot('39-preview-restored.png');
     await backToFiles();
     const listVisible = await cdp.evaluate('!document.getElementById("list-pane").hidden && document.getElementById("file-body").innerText.includes("说明.txt")');
     if (!listVisible) throw new Error('file list left the main area');

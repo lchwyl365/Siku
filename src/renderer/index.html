@@ -33,9 +33,13 @@
 
     <div id="auth-view" class="auth-view">
       <div class="auth-card">
-        <img class="auth-logo" src="./icon.png" alt="" />
-        <div class="brand-mark">四库</div>
-        <p class="brand-sub">经史子集，汇于一库</p>
+        <div class="auth-brand">
+          <img class="auth-logo" src="./icon.png" alt="" />
+          <div>
+            <div class="brand-mark">四库</div>
+            <p class="brand-sub">经史子集，汇于一库</p>
+          </div>
+        </div>
         <div id="setup-fields" hidden>
           <label>设置密码</label>
           <input id="setup-password" type="password" autocomplete="new-password" />
@@ -52,6 +56,13 @@
         <p class="hint">忘记密码无法找回。四库不保存密码，也无法在忘记后恢复文件。</p>
         <p class="hint muted">密码最短 8 位，可使用字母、数字与常见符号。</p>
         <button id="btn-restore-auth" class="ghost wide" type="button">从备份还原</button>
+        <label class="font-setting">字体大小
+          <select id="auth-font-size">
+            <option value="small">小</option>
+            <option value="medium" selected>标准</option>
+            <option value="large">大</option>
+          </select>
+        </label>
       </div>
     </div>
 
@@ -95,6 +106,12 @@
                 <button id="btn-restore" type="button">还原备份</button>
                 <button id="btn-refresh-usage" type="button">刷新占用空间</button>
                 <button id="btn-change-pw" type="button">修改密码</button>
+                <div class="menu-font">
+                  <span>字体大小</span>
+                  <button type="button" data-font-choice="small">小</button>
+                  <button type="button" data-font-choice="medium">标准</button>
+                  <button type="button" data-font-choice="large">大</button>
+                </div>
                 <button id="btn-help" type="button">使用说明</button>
               </div>
             </div>

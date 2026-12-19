@@ -246,7 +246,28 @@
     appView.hidden = false;
   }
 
+  const FONT_ZOOM = { small: 0.92, medium: 1, large: 1.14 };
+
+  function applyFontSize(fontSize) {
+    const next = FONT_ZOOM[fontSize] ? fontSize : 'medium';
+    document.documentElement.dataset.font = next;
+    document.documentElement.style.zoom = String(FONT_ZOOM[next]);
+    const select = $('auth-font-size');
+    if (select) select.value = next;
+    document.querySelectorAll('[data-font-choice]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.fontChoice === next);
+    });
+  }
+
+  async function setFontSize(fontSize) {
+    applyFontSize(fontSize);
+    const res = await api.setFontSize(fontSize);
+    if (!res.ok) toast(res.message || '字体大小未能保存。');
+  }
+
   async function boot() {
+    const ui = await api.getUiSettings();
+    applyFontSize(ui && ui.ok ? ui.fontSize : 'medium');
     const status = await api.status();
     state.limits = status.limits;
     if (status.unlocked) {
@@ -1005,6 +1026,10 @@
     $('btn-refresh-usage').addEventListener('click', () => { $('more-menu').hidden = true; refreshUsage(); });
     $('btn-change-pw').addEventListener('click', () => { $('more-menu').hidden = true; changePassword(); });
     $('btn-help').addEventListener('click', () => { $('more-menu').hidden = true; showHelp(); });
+    $('auth-font-size').addEventListener('change', () => setFontSize($('auth-font-size').value));
+    document.querySelectorAll('[data-font-choice]').forEach((button) => {
+      button.addEventListener('click', () => setFontSize(button.dataset.fontChoice));
+    });
     $('chk-autolock').addEventListener('change', async () => {
       const res = await api.setAutoLock($('chk-autolock').checked);
       if (res.ok) applyState(res.state);

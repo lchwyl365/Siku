@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('yunshen', {
     }
   },
   usage: () => ipcRenderer.invoke('vault:usage'),
+  getUiSettings: () => ipcRenderer.invoke('ui:getSettings'),
+  setFontSize: (fontSize) => ipcRenderer.invoke('ui:setFontSize', { fontSize }),
   exportBackup: () => ipcRenderer.invoke('vault:exportBackup'),
   pickBackup: () => ipcRenderer.invoke('vault:pickBackup'),
   restoreBackup: (payload) => ipcRenderer.invoke('vault:restoreBackup', payload),

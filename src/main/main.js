@@ -9,6 +9,22 @@ const { exists } = require('./fsutil');
 const backup = require('./backup');
 
 const ROOT = getPortableRoot();
+const FONT_SIZES = new Set(['small', 'medium', 'large']);
+const UI_SETTINGS_PATH = path.join(ROOT, 'ui-settings.json');
+
+function readFontSize() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(UI_SETTINGS_PATH, 'utf8'));
+    if (parsed && FONT_SIZES.has(parsed.fontSize)) return parsed.fontSize;
+  } catch {
+    // first launch or unreadable settings fall back to the standard size
+  }
+  return 'medium';
+}
+
+function writeFontSize(fontSize) {
+  fs.writeFileSync(UI_SETTINGS_PATH, JSON.stringify({ fontSize }, null, 2));
+}
 
 app.setPath('userData', path.join(ROOT, 'electron-data'));
 try {
@@ -489,6 +505,25 @@ function registerIpc() {
       requireUnlocked();
       if (!pendingDownload) return { ok: false, message: '没有待完成的下载。' };
       return finishDownload(payload && payload.decisions ? payload.decisions : {});
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('ui:getSettings', async () => {
+    try {
+      return { ok: true, fontSize: readFontSize() };
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('ui:setFontSize', async (_e, payload) => {
+    try {
+      const fontSize = payload && payload.fontSize;
+      if (!FONT_SIZES.has(fontSize)) return { ok: false, message: '字体大小无效。' };
+      writeFontSize(fontSize);
+      return { ok: true, fontSize };
     } catch (err) {
       return publicError(err);
     }

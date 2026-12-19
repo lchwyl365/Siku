@@ -126,7 +126,10 @@ async function main() {
       restore: document.getElementById('btn-restore-auth').innerText,
       classical: !!document.querySelector('.auth-shelf, .auth-book, .auth-cases, .auth-verse, .auth-seal'),
       button: getComputedStyle(document.getElementById('btn-setup')).backgroundColor,
-      page: getComputedStyle(document.getElementById('auth-view')).backgroundColor
+      page: getComputedStyle(document.getElementById('auth-view')).backgroundColor,
+      titleSize: parseFloat(getComputedStyle(document.querySelector('.titlebar-name')).fontSize),
+      markSize: parseFloat(getComputedStyle(document.querySelector('.brand-mark')).fontSize),
+      fontControl: !!document.getElementById('auth-font-size')
     })`);
     if (setupLook.mark !== '四库' || setupLook.sub !== '经史子集，汇于一库' || !setupLook.logo || !setupLook.setup) {
       throw new Error('setup page incomplete: ' + JSON.stringify(setupLook));
@@ -136,7 +139,29 @@ async function main() {
     if (!/忘记密码无法找回/.test(setupLook.hint) || setupLook.restore !== '从备份还原') {
       throw new Error('setup page missing hint or restore');
     }
+    if (!(setupLook.titleSize <= 13) || !(setupLook.markSize <= 16) || !setupLook.fontControl) {
+      throw new Error('login titles are too large or font setting missing: ' + JSON.stringify(setupLook));
+    }
     await cdp.shot('01-setup.png');
+    await cdp.evaluate(`(async () => {
+      const select = document.getElementById('auth-font-size');
+      select.value = 'large';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+    })()`);
+    const largeNow = await cdp.evaluate(`({
+      font: document.documentElement.dataset.font,
+      zoom: document.documentElement.style.zoom
+    })`);
+    if (largeNow.font !== 'large' || largeNow.zoom !== '1.14') {
+      throw new Error('font size did not apply immediately: ' + JSON.stringify(largeNow));
+    }
+    await cdp.evaluate(`(async () => {
+      const select = document.getElementById('auth-font-size');
+      select.value = 'medium';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 200));
+    })()`);
 
     await cdp.evaluate(`(async () => {
       document.getElementById('setup-password').value = '${PASSWORD}';
@@ -234,6 +259,34 @@ async function main() {
     }
     if (/程序/.test(chrome.usage)) throw new Error('program usage should be hidden: ' + chrome.usage);
     if (!/仓库/.test(chrome.usage) || /仓库\s+计算中/.test(chrome.usage)) throw new Error('vault usage missing: ' + chrome.usage);
+    const titles = await cdp.evaluate(`({
+      side: parseFloat(getComputedStyle(document.querySelector('.side-brand')).fontSize),
+      title: parseFloat(getComputedStyle(document.querySelector('.titlebar-name')).fontSize),
+      fontMenu: document.getElementById('more-menu').textContent
+    })`);
+    if (!(titles.side <= 14) || !(titles.title <= 13) || !/字体大小/.test(titles.fontMenu)) {
+      throw new Error('main titles or font setting missing: ' + JSON.stringify(titles));
+    }
+    await cdp.evaluate(`document.getElementById('btn-more').click()`);
+    await sleep(150);
+    await cdp.shot('27-font-menu.png');
+    await cdp.evaluate(`document.querySelector('[data-font-choice="large"]').click()`);
+    await sleep(200);
+    const mainLarge = await cdp.evaluate(`document.documentElement.dataset.font`);
+    if (mainLarge !== 'large') throw new Error('main font size did not apply: ' + mainLarge);
+    await cdp.shot('26-font-large.png');
+    await cdp.send('Page.reload', { ignoreCache: true });
+    await sleep(900);
+    await cdp.send('Runtime.enable');
+    const remembered = await cdp.evaluate(`({
+      font: document.documentElement.dataset.font,
+      zoom: document.documentElement.style.zoom
+    })`);
+    if (remembered.font !== 'large' || remembered.zoom !== '1.14') {
+      throw new Error('font size was not remembered: ' + JSON.stringify(remembered));
+    }
+    await cdp.evaluate(`document.querySelector('[data-font-choice="medium"]').click()`);
+    await sleep(200);
     await cdp.shot('14-window-tabs.png');
 
     async function visiblePreviewText() {

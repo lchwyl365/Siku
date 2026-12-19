@@ -33,12 +33,12 @@ html, body { margin: 0; height: 100%; font-family: "Segoe UI", "PingFang SC", "M
   -webkit-app-region: drag;
 }
 .titlebar-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
   display: block;
 }
-.titlebar-name { font-size: 13px; color: #1f2329; font-weight: 600; }
+.titlebar-name { font-size: 12px; color: #1f2329; font-weight: 500; }
 .titlebar-drag { flex: 1; height: 100%; -webkit-app-region: drag; }
 .window-controls { display: flex; height: 100%; -webkit-app-region: no-drag; }
 .win-btn {
@@ -83,16 +83,18 @@ button.ghost { background: transparent; }
   background: #f7f8fa;
 }
 .auth-card {
-  width: 380px;
+  width: 360px;
   background: #fff;
   border: 1px solid #e6e8eb;
-  border-radius: 8px;
-  padding: 28px 24px 24px;
+  border-radius: 10px;
+  padding: 24px 22px 18px;
+  box-shadow: 0 8px 24px rgba(31, 35, 41, .04);
 }
-.auth-logo { width: 40px; height: 40px; display: block; margin-bottom: 12px; }
-.brand-mark { font-size: 22px; font-weight: 600; letter-spacing: 0; }
-.brand-sub { margin: 4px 0 20px; color: #8a919f; font-size: 13px; }
-.auth-card label { display: block; margin: 12px 0 6px; font-size: 13px; color: #1f2329; }
+.auth-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.auth-logo { width: 32px; height: 32px; display: block; }
+.brand-mark { font-size: 16px; font-weight: 600; letter-spacing: 0; line-height: 1.2; }
+.brand-sub { margin: 2px 0 0; color: #8a919f; font-size: 12px; }
+.auth-card label:not(.font-setting) { display: block; margin: 12px 0 6px; font-size: 13px; color: #1f2329; }
 .auth-card input {
   width: 100%;
   padding: 8px 10px;
@@ -108,11 +110,41 @@ button.ghost { background: transparent; }
   background: #fff;
   color: #1f2329;
 }
+.font-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 0;
+  color: #8a919f;
+  font-size: 12px;
+}
+.font-setting select {
+  border: 1px solid #e1e4e8;
+  border-radius: 6px;
+  background: #fff;
+  padding: 4px 8px;
+  color: #1f2329;
+}
+.menu-font {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: #4e5969;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.menu-font span { margin-right: auto; white-space: nowrap; }
+.menu-font button { width: auto; padding: 3px 7px; border-radius: 4px; }
+.menu-font button.active { background: #eef4ff; color: var(--blue); }
 
 .app-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .app-body { display: flex; flex: 1; min-height: 0; }
 .sidebar { width: 220px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 16px 12px; }
-.side-brand { font-size: 22px; font-weight: 700; letter-spacing: 3px; padding: 4px 10px 16px; }
+.side-brand { font-size: 14px; font-weight: 600; letter-spacing: 0; padding: 2px 10px 12px; }
 .nav-item, .cat-item { width: 100%; text-align: left; border: 0; background: transparent; padding: 9px 10px; border-radius: 8px; display: flex; justify-content: space-between; }
 .nav-item.active, .cat-item.active { background: #e8f1ff; color: var(--blue); font-weight: 600; }
 .nav-item:hover, .cat-item:hover { background: var(--hover); }
@@ -137,7 +169,7 @@ button.ghost { background: transparent; }
 .icon-btn { position: absolute; right: 6px; top: 4px; border: 0; background: transparent; color: var(--muted); }
 .actions { display: flex; gap: 8px; align-items: center; }
 .more { position: relative; }
-.menu { position: absolute; right: 0; top: 38px; background: #fff; border: 1px solid var(--line); border-radius: 8px; min-width: 140px; box-shadow: 0 8px 20px rgba(0,0,0,.08); z-index: 5; }
+.menu { position: absolute; right: 0; top: 38px; background: #fff; border: 1px solid var(--line); border-radius: 8px; min-width: 188px; box-shadow: 0 8px 20px rgba(0,0,0,.08); z-index: 5; }
 .menu button { display: block; width: 100%; border: 0; text-align: left; border-radius: 0; }
 
 .tab-bar {
@@ -178,7 +210,7 @@ button.ghost { background: transparent; }
 .list-pane, .preview-pane, .preview-stack { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .preview-stack { background: #fff; }
 .list-head { padding: 16px 20px 8px; }
-.list-head h1 { display: inline; font-size: 18px; margin: 0 8px 0 0; }
+.list-head h1 { display: inline; font-size: 14px; font-weight: 600; margin: 0 8px 0 0; }
 .table-wrap { flex: 1; overflow: auto; padding: 0 12px 16px; }
 table { width: 100%; border-collapse: collapse; background: var(--panel); }
 th, td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; font-size: 13px; }

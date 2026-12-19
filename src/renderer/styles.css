@@ -174,7 +174,12 @@ button.ghost { background: transparent; }
 .workspace { flex: 1; display: flex; min-height: 0; }
 .list-pane, .preview-pane { display: flex; flex-direction: column; min-height: 0; }
 .list-pane { flex: 1; min-width: 0; background: #fff; }
-.preview-pane { width: min(46%, 560px); flex: 0 0 min(46%, 560px); background: #fff; border-left: 1px solid var(--line); }
+.preview-pane { position: relative; width: var(--preview-width, 720px); flex: 0 0 var(--preview-width, 720px); background: #fff; border-left: 1px solid var(--line); }
+.preview-resizer { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 3; }
+.preview-resizer::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: transparent; }
+.preview-resizer:hover::after, body.preview-resizing .preview-resizer::after { background: var(--blue); }
+body.preview-resizing { cursor: col-resize; user-select: none; }
+body.preview-resizing iframe, body.preview-resizing .office-host { pointer-events: none; }
 .list-head { padding: 4px 20px 0; background: #fff; }
 .list-head h1 { display: inline; font-size: 13px; font-weight: 600; margin: 0 8px 0 0; }
 .list-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 0; border-bottom: 1px solid var(--line); }

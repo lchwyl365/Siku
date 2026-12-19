@@ -34,8 +34,13 @@
     pdfDoc: null,
     zoom: 1,
     limits: null,
-    previewToken: 0
+    previewToken: 0,
+    previewWidth: 720
   };
+  const PREVIEW_WIDTH_KEY = 'siku-preview-width';
+  const PREVIEW_DEFAULT_WIDTH = 720;
+  const PREVIEW_MIN_WIDTH = 360;
+  const LIST_MIN_WIDTH = 320;
 
   function $(id) { return document.getElementById(id); }
 
@@ -439,6 +444,7 @@
     state.unlocked = true;
     authView.hidden = true;
     appView.hidden = false;
+    applyPreviewWidth(state.previewWidth || PREVIEW_DEFAULT_WIDTH);
   }
 
   const FONT_ZOOM = { small: 0.92, medium: 1, large: 1.14 };
@@ -999,6 +1005,7 @@
       state.previewFile = res.file || file;
       $('preview-title').textContent = state.previewFile.name;
       $('preview-pane').hidden = false;
+      applyPreviewWidth(state.previewWidth);
       try {
         await renderPreview(preview);
       } catch (err) {
@@ -1193,13 +1200,58 @@
         <p>鼠标移到某一行时，文件名右侧会出现下载、重命名、移动到、删除图标。顶部搜索框右侧仍保留下载和删除。</p>
         <p>列表顶部可切换全部、最近、Word、Excel、PPT、SQL、MD、图片。类型页签按修改时间从新到旧排列。</p>
         <p>搜索只匹配文件名和文件夹名，不搜索正文。</p>
-        <p>点击文件后，右侧显示预览。列表仍留在主区域。CSV 会按表格显示。PDF 会列出全部页面，用右侧预览的滚动条往下看完全文。</p>
+        <p>点击文件后，右侧显示预览。列表仍留在主区域。预览默认较宽，拖动预览左侧边缘可以调整宽度。CSV 会按表格显示。PDF 会列出全部页面，用右侧预览的滚动条往下看完全文。</p>
         <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB，表格 ${limits.sheetMb} MB，演示 ${limits.slideMb} MB。超出后请下载打开。</p>
         <p>仓库占用只统计加密后的仓库数据。</p>
         <p>没有回收站。删除后不能在四库内恢复。</p>`,
       hideCancel: true,
       onOk: () => true
     });
+  }
+
+  function previewWidthBounds() {
+    const workspace = document.querySelector('.workspace');
+    const measured = workspace ? workspace.getBoundingClientRect().width : 0;
+    const total = measured >= PREVIEW_MIN_WIDTH + LIST_MIN_WIDTH ? measured : window.innerWidth;
+    const max = Math.max(PREVIEW_MIN_WIDTH, Math.floor(total - LIST_MIN_WIDTH));
+    return { min: PREVIEW_MIN_WIDTH, max };
+  }
+
+  function applyPreviewWidth(width) {
+    const bounds = previewWidthBounds();
+    const next = Math.min(bounds.max, Math.max(bounds.min, Math.round(Number(width) || PREVIEW_DEFAULT_WIDTH)));
+    state.previewWidth = next;
+    document.documentElement.style.setProperty('--preview-width', next + 'px');
+    return next;
+  }
+
+  function loadPreviewWidth() {
+    const saved = Number(localStorage.getItem(PREVIEW_WIDTH_KEY));
+    applyPreviewWidth(Number.isFinite(saved) && saved > 0 ? saved : PREVIEW_DEFAULT_WIDTH);
+  }
+
+  function bindPreviewResize() {
+    const handle = $('preview-resizer');
+    let dragging = false;
+    loadPreviewWidth();
+    handle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      dragging = true;
+      document.body.classList.add('preview-resizing');
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const workspace = document.querySelector('.workspace').getBoundingClientRect();
+      applyPreviewWidth(workspace.right - e.clientX);
+    });
+    window.addEventListener('mouseup', () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove('preview-resizing');
+      localStorage.setItem(PREVIEW_WIDTH_KEY, String(state.previewWidth));
+    });
+    window.addEventListener('resize', () => applyPreviewWidth(state.previewWidth));
   }
 
   function bind() {
@@ -1269,6 +1321,7 @@
       const res = await api.setAutoLock($('chk-autolock').checked);
       if (res.ok) applyState(res.state);
     });
+    bindPreviewResize();
     $('btn-preview-close').addEventListener('click', () => closePreview(true));
     $('btn-preview-download').addEventListener('click', () => {
       if (state.previewFile) downloadSelected([state.previewFile.id], []);

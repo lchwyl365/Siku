@@ -553,7 +553,35 @@ async function main() {
       throw new Error('preview should stay beside the file list: ' + JSON.stringify(sidePreview));
     }
     if (!sidePreview.previewText.includes('云深中文预览测试')) throw new Error('side preview missing text');
+    const previewSize = await cdp.evaluate(`({
+      width: document.getElementById('preview-pane').getBoundingClientRect().width,
+      listWidth: document.getElementById('list-pane').getBoundingClientRect().width,
+      resizer: !!document.getElementById('preview-resizer'),
+      windowWidth: window.innerWidth
+    })`);
+    if (!(previewSize.width >= 680) || !(previewSize.listWidth >= 320) || !previewSize.resizer) {
+      throw new Error('preview should open wider by default: ' + JSON.stringify(previewSize));
+    }
     await cdp.shot('04-preview-text.png');
+    await cdp.shot('36-preview-wide.png');
+    const dragFrom = await cdp.evaluate(`(() => {
+      const box = document.getElementById('preview-resizer').getBoundingClientRect();
+      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + 120) };
+    })()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragFrom.x, y: dragFrom.y });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: dragFrom.x, y: dragFrom.y, button: 'left', buttons: 1, clickCount: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragFrom.x - 120, y: dragFrom.y, button: 'left', buttons: 1 });
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragFrom.x - 120, y: dragFrom.y, button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(200);
+    const dragged = await cdp.evaluate(`({
+      width: document.getElementById('preview-pane').getBoundingClientRect().width,
+      listVisible: !document.getElementById('list-pane').hidden && document.getElementById('file-body').innerText.includes('说明.txt'),
+      previewHidden: document.getElementById('preview-pane').hidden
+    })`);
+    if (!(dragged.width >= previewSize.width + 80) || !dragged.listVisible || dragged.previewHidden) {
+      throw new Error('dragging preview edge should widen preview: ' + JSON.stringify({ previewSize, dragged }));
+    }
+    await cdp.shot('37-preview-resized.png');
     await backToFiles();
     const listVisible = await cdp.evaluate('!document.getElementById("list-pane").hidden && document.getElementById("file-body").innerText.includes("说明.txt")');
     if (!listVisible) throw new Error('file list left the main area');

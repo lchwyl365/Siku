@@ -188,18 +188,17 @@ tbody tr.selected { background: #eaf2ff; }
   justify-content: center;
   font-size: 10px;
   font-weight: 700;
-  color: #fff;
   flex: 0 0 auto;
   letter-spacing: 0;
 }
-.file-ico.folder { background: #f5b942; color: #7a4b00; }
-.file-ico.word { background: #2b579a; }
-.file-ico.excel { background: #217346; }
-.file-ico.ppt { background: #c43e1c; }
-.file-ico.pdf { background: #d93831; }
-.file-ico.text { background: #5c6b7a; }
-.file-ico.image { background: #6d5bd0; }
-.file-ico.file { background: #8a94a6; }
+.file-ico.folder { background: #fdecc8; color: #8a5a00; }
+.file-ico.word { background: #d9e6f7; color: #2b579a; }
+.file-ico.excel { background: #d7efe3; color: #1b6b40; }
+.file-ico.ppt { background: #f8ddd6; color: #b43818; }
+.file-ico.pdf { background: #f8d9d7; color: #c42f2a; }
+.file-ico.text { background: #e6eaee; color: #4d5b68; }
+.file-ico.image { background: #e6e1f8; color: #5b4bb8; }
+.file-ico.file { background: #e8ebf0; color: #5c6778; }
 .folder-row td { font-weight: 500; }
 .folder-row { cursor: pointer; }
 .empty { text-align: center; padding: 80px 20px; color: var(--muted); }

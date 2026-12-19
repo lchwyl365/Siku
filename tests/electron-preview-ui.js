@@ -106,6 +106,7 @@ async function main() {
   fs.writeFileSync(path.join(SRC, '查询.sql'), iconv.encode('select 云深文本;', 'gb18030'));
   fs.writeFileSync(path.join(SRC, '脚本.js'), 'const 名称 = "云深脚本";\n');
   fs.writeFileSync(path.join(SRC, 'Main.java'), 'class Main { String s = "云深程序"; }\n');
+  fs.writeFileSync(path.join(SRC, '清单.csv'), '品名,数量,备注\n茶叶,12,云深库存\n"瓷器,青",3,"他说""好"""\n');
 
   const child = spawn(require('electron'), ['.', `--remote-debugging-port=${PORT}`], {
     cwd: path.join(__dirname, '..'),
@@ -212,7 +213,8 @@ async function main() {
       path.join(SRC, '旧幻灯片.ppt'),
       path.join(SRC, '查询.sql'),
       path.join(SRC, '脚本.js'),
-      path.join(SRC, 'Main.java')
+      path.join(SRC, 'Main.java'),
+      path.join(SRC, '清单.csv')
     ])}, 'root', {})`);
     const nested = path.join(SRC, '资料夹', '子目录');
     fs.mkdirSync(nested, { recursive: true });
@@ -283,13 +285,50 @@ async function main() {
       folder: !!document.querySelector('#file-body .file-ico.folder'),
       word: !!document.querySelector('#file-body .file-ico.word'),
       excel: !!document.querySelector('#file-body .file-ico.excel'),
+      csv: !!document.querySelector('#file-body .file-ico.csv'),
       text: !!document.querySelector('#file-body .file-ico.text'),
       list: document.getElementById('file-body').innerText
     })`);
-    if (!icons.folder || !icons.word || !icons.excel || !icons.text) {
+    if (!icons.folder || !icons.word || !icons.excel || !icons.csv || !icons.text) {
       throw new Error('type icons missing: ' + JSON.stringify(icons));
     }
     if (!icons.list.includes('资料夹')) throw new Error('uploaded folder missing from list');
+    const topOps = await cdp.evaluate(`(() => {
+      const search = document.querySelector('.search-wrap').getBoundingClientRect();
+      const download = document.getElementById('btn-download').getBoundingClientRect();
+      const del = document.getElementById('btn-delete').getBoundingClientRect();
+      return {
+        downloadRightOfSearch: download.left >= search.right - 1,
+        deleteRightOfDownload: del.left >= download.right - 1,
+        nearRight: window.innerWidth - del.right < 48,
+        inActions: !!document.querySelector('.actions #btn-download')
+      };
+    })()`);
+    if (!topOps.downloadRightOfSearch || !topOps.deleteRightOfDownload || !topOps.nearRight || topOps.inActions) {
+      throw new Error('download and delete should sit on the right of search: ' + JSON.stringify(topOps));
+    }
+    const hoverTarget = await cdp.evaluate(`(() => {
+      const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
+      const box = row.getBoundingClientRect();
+      return { x: Math.round(box.left + 120), y: Math.round(box.top + box.height / 2) };
+    })()`);
+    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverTarget.x, y: hoverTarget.y });
+    await sleep(200);
+    const hoverActions = await cdp.evaluate(`(() => {
+      const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
+      const actions = row.querySelector('.row-actions');
+      const other = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('资料.pdf'));
+      return {
+        display: getComputedStyle(actions).display,
+        otherDisplay: getComputedStyle(other.querySelector('.row-actions')).display,
+        labels: [...actions.querySelectorAll('.row-action')].map((btn) => btn.getAttribute('aria-label')).join('|'),
+        previewHidden: document.getElementById('preview-pane').hidden
+      };
+    })()`);
+    if (hoverActions.display === 'none' || hoverActions.otherDisplay !== 'none' || hoverActions.labels !== '下载|重命名|移动到|删除' || !hoverActions.previewHidden) {
+      throw new Error('row hover actions missing: ' + JSON.stringify(hoverActions));
+    }
+    await cdp.shot('34-row-actions.png');
     const folderCount = await cdp.evaluate(`({
       row: [...document.querySelectorAll('#file-body tr')].map((item) => item.innerText).find((text) => text.includes('资料夹')) || '',
       nestedNamed: document.getElementById('file-body').innerText.includes('共 4 个文件')
@@ -575,6 +614,19 @@ async function main() {
     }
     await openNamed('查询.sql');
     await cdp.shot('15-preview-sql.png');
+    await backToFiles();
+
+    await openNamed('清单.csv');
+    const csvPreview = await cdp.evaluate(`({
+      table: !!document.querySelector('#preview-pane:not([hidden]) .csv-table'),
+      text: document.getElementById('preview-pane').innerText,
+      icon: !!document.querySelector('#file-body .file-ico.csv'),
+      pre: !!document.querySelector('#preview-pane:not([hidden]) pre')
+    })`);
+    if (!csvPreview.table || !csvPreview.icon || csvPreview.pre || !csvPreview.text.includes('茶叶') || !csvPreview.text.includes('云深库存') || !csvPreview.text.includes('瓷器,青')) {
+      throw new Error('csv table preview failed: ' + JSON.stringify(csvPreview));
+    }
+    await cdp.shot('35-preview-csv.png');
     await backToFiles();
 
     await openNamed('表格.xlsx');

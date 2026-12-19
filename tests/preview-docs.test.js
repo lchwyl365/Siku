@@ -23,6 +23,17 @@ describe('document preview conversion', () => {
     assert.match(preview.html, /several paragraphs/);
   });
 
+  it('renders csv as an escaped html table', async () => {
+    const preview = await buildPreview(
+      { ext: '.csv', name: '清单.csv' },
+      Buffer.from('品名,备注\n茶叶,<b>库存</b>\n', 'utf8')
+    );
+    assert.equal(preview.kind, 'csv');
+    assert.match(preview.html, /茶叶/);
+    assert.match(preview.html, /&lt;b&gt;库存&lt;\/b&gt;/);
+    assert.equal(preview.html.includes('<b>库存</b>'), false);
+  });
+
   it('decodes sql, js and java as text including gb18030', async () => {
     const iconv = require('iconv-lite');
     const sql = await buildPreview({ ext: '.sql', name: '查询.sql' }, iconv.encode('select 云深;', 'gb18030'));

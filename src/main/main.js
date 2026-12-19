@@ -425,6 +425,17 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle('files:rename', async (_e, { id, name }) => {
+    try {
+      requireUnlocked();
+      vault.renameFile(session.index, id, name);
+      vault.saveIndex(ROOT, session.masterKey, session.index);
+      return { ok: true, state: vault.publicState(session.index) };
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
   ipcMain.handle('folders:rename', async (_e, { id, name }) => {
     try {
       requireUnlocked();

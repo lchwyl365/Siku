@@ -108,6 +108,13 @@ describe('vault crypto and files', () => {
     assert.equal(byAllPart.length, index.files.length);
     vault.renameFolder(index, folder.id, '合同材料');
     assert.equal(vault.publicState(index).files.find((f) => f.id === file.id).folderPath, '合同材料');
+    vault.renameFile(index, file.id, '封面.png');
+    assert.equal(vault.publicState(index).files.find((f) => f.id === file.id).name, '封面.png');
+    assert.equal(vault.publicState(index).files.find((f) => f.id === file.id).ext, '.png');
+    const sibling = vault.createFolder(index, file.folderId, '同名检查');
+    assert.throws(() => vault.renameFile(index, file.id, sibling.name), /同名/);
+    vault.renameFile(index, file.id, '照片.png');
+    index.folders = index.folders.filter((item) => item.id !== sibling.id);
   });
 
   it('imports a folder, keeps its structure, and encrypts nested files', () => {
@@ -268,6 +275,19 @@ describe('preview helpers', () => {
     assert.equal(previewKind('.sql'), 'text');
     assert.equal(previewKind('.js'), 'text');
     assert.equal(previewKind('.java'), 'text');
+    assert.equal(previewKind('.csv'), 'csv');
+  });
+
+  it('builds a csv table preview and escapes cell text', async () => {
+    const csv = await buildPreview(
+      { ext: '.csv', name: '清单.csv' },
+      Buffer.from('名称,数量\n"云深,仓库",3\n"他说""好""",1\n', 'utf8')
+    );
+    assert.equal(csv.kind, 'csv');
+    assert.match(csv.html, /<table class="csv-table">/);
+    assert.match(csv.html, /云深,仓库/);
+    assert.match(csv.html, /他说&quot;好&quot;/);
+    assert.equal(csv.html.includes('<script'), false);
   });
 
   it('decodes utf8 and gb18030 Chinese text', () => {

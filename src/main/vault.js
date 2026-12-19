@@ -515,6 +515,41 @@ function renameFolder(index, id, name) {
   return folder;
 }
 
+function renameFile(index, id, name) {
+  const file = findFile(index, id);
+  if (!file) {
+    const err = new Error('文件不存在。');
+    err.code = 'NOT_FOUND';
+    throw err;
+  }
+  const trimmed = String(name || '').trim();
+  if (!trimmed) {
+    const err = new Error('文件名称不能为空。');
+    err.code = 'INVALID_NAME';
+    throw err;
+  }
+  if (trimmed.length > 180) {
+    const err = new Error('文件名称不能超过 180 个字符。');
+    err.code = 'INVALID_NAME';
+    throw err;
+  }
+  if (ILLEGAL_NAME.test(trimmed) || trimmed === '.' || trimmed === '..') {
+    const err = new Error('文件名称包含不能使用的字符。');
+    err.code = 'INVALID_NAME';
+    throw err;
+  }
+  const parent = file.folderId || ROOT_FOLDER_ID;
+  if (siblingNameTaken(index, parent, trimmed, null, id)) {
+    const err = new Error('同一位置已有同名文件或文件夹。');
+    err.code = 'INVALID_NAME';
+    throw err;
+  }
+  file.name = trimmed;
+  file.ext = fileExt(trimmed);
+  file.mtime = new Date().toISOString();
+  return file;
+}
+
 function fileExt(name) {
   const ext = path.extname(name || '').toLowerCase();
   return ext || '';
@@ -531,7 +566,8 @@ function fileKind(ext) {
   if (value === '.xls' || value === '.xlsx') return 'excel';
   if (value === '.ppt' || value === '.pptx') return 'ppt';
   if (value === '.pdf') return 'pdf';
-  if (['.txt', '.md', '.sql', '.js', '.java', '.json', '.csv', '.log', '.xml'].includes(value)) return 'text';
+  if (value === '.csv') return 'csv';
+  if (['.txt', '.md', '.sql', '.js', '.java', '.json', '.log', '.xml'].includes(value)) return 'text';
   if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'].includes(value)) return 'image';
   return 'file';
 }
@@ -1105,6 +1141,7 @@ module.exports = {
   deleteFolders,
   createFolder,
   renameFolder,
+  renameFile,
   markUsed,
   collectDownloadItems,
   searchFiles,

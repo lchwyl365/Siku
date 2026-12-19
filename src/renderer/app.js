@@ -83,10 +83,24 @@
     return `<span class="file-ico ${escapeHtml(kind || 'file')}">${escapeHtml(label)}</span>`;
   }
 
+  function rowActionHtml(action, title, path) {
+    return `<button type="button" class="row-action${action === 'delete' ? ' danger' : ''}" data-action="${action}" title="${title}" aria-label="${title}"><svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg></button>`;
+  }
+
+  function rowActionsHtml() {
+    return `<span class="row-actions">
+      ${rowActionHtml('download', '下载', '<path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M5 19h14"/>')}
+      ${rowActionHtml('rename', '重命名', '<path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13 7l4 4"/>')}
+      ${rowActionHtml('move', '移动到', '<path d="M4 7h7l2 2h7v10H4z"/><path d="M12 12h5"/><path d="M15 10l2 2-2 2"/>')}
+      ${rowActionHtml('delete', '删除', '<path d="M5 7h14"/><path d="M9 7V5h6v2"/><path d="M8 7l1 12h6l1-12"/>')}
+    </span>`;
+  }
+
   function iconLabel(kind) {
     if (kind === 'folder') return '夹';
     if (kind === 'word') return 'W';
     if (kind === 'excel') return 'X';
+    if (kind === 'csv') return 'CSV';
     if (kind === 'ppt') return 'P';
     if (kind === 'pdf') return 'PDF';
     if (kind === 'text') return 'TXT';
@@ -255,14 +269,22 @@
         : `<span class="file-name">${escapeHtml(row.name)}</span>`;
       tr.innerHTML = `
         <td class="col-check"><input type="checkbox" ${selected ? 'checked' : ''} /></td>
-        <td><div class="name-cell">${iconHtml(row.kind, iconLabel(row.kind))}${nameHtml}</div></td>
+        <td class="col-name"><div class="name-cell">${iconHtml(row.kind, iconLabel(row.kind))}${nameHtml}${rowActionsHtml()}</div></td>
         <td>${escapeHtml(row.type || '')}</td>
         <td>${escapeHtml(sizeText)}</td>
         <td>${escapeHtml(timeText)}</td>`;
       tr.addEventListener('click', (e) => onRowClick(e, row, rows));
-      tr.addEventListener('dblclick', () => {
+      tr.addEventListener('dblclick', (e) => {
+        if (e.target.closest && e.target.closest('.row-actions')) return;
         if (row.rowKind === 'folder') openFolder(row.id);
         else openPreview(row);
+      });
+      tr.querySelectorAll('.row-action').forEach((button) => {
+        button.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          runRowAction(button.dataset.action, row);
+        });
       });
       body.append(tr);
     });
@@ -274,6 +296,7 @@
 
   function onRowClick(e, row, rows) {
     const key = row.rowKind === 'folder' ? 'selectedFolders' : 'selected';
+    if (e.target.closest && e.target.closest('.row-actions')) return;
     if (e.target && e.target.type === 'checkbox') {
       if (e.target.checked) state[key].add(row.id);
       else state[key].delete(row.id);
@@ -521,6 +544,48 @@
     const res = await api.renameFolder(folder.id, name);
     if (!res.ok) return toast(res.message);
     applyState(res.state);
+  }
+
+  async function promptRenameFile(file) {
+    const name = await promptText('重命名文件', file.name);
+    if (name == null) return;
+    const res = await api.renameFile(file.id, name);
+    if (!res.ok) return toast(res.message);
+    applyState(res.state);
+    if (state.previewFile && state.previewFile.id === file.id) {
+      state.previewFile = { ...state.previewFile, name };
+      $('preview-title').textContent = name;
+    }
+    if (state.searchActive) await runSearch($('search').value);
+  }
+
+  async function runRowAction(action, row) {
+    if (action === 'download') {
+      if (row.rowKind === 'folder') await downloadSelected([], [row.id]);
+      else await downloadSelected([row.id], []);
+      return;
+    }
+    if (action === 'rename') {
+      if (row.rowKind === 'folder') await promptRename(row);
+      else await promptRenameFile(row);
+      return;
+    }
+    if (action === 'move') {
+      state.selected.clear();
+      state.selectedFolders.clear();
+      if (row.rowKind === 'folder') state.selectedFolders.add(row.id);
+      else state.selected.add(row.id);
+      await moveSelected();
+      return;
+    }
+    if (action === 'delete') {
+      state.selected.clear();
+      state.selectedFolders.clear();
+      if (row.rowKind === 'folder') state.selectedFolders.add(row.id);
+      else state.selected.add(row.id);
+      if (row.rowKind === 'folder') await confirmDeleteFolder(row);
+      else await deleteSelected();
+    }
   }
 
   async function confirmDeleteFolder(folder) {
@@ -891,6 +956,11 @@
       view.className = 'word-view';
       view.innerHTML = preview.html;
       body.append(view);
+    } else if (preview.kind === 'csv') {
+      const view = document.createElement('div');
+      view.className = 'csv-view';
+      view.innerHTML = preview.html;
+      body.append(view);
     } else if (preview.kind === 'pdf') {
       await renderPdf(preview.dataBase64);
     } else if (preview.kind === 'spreadsheet' || preview.kind === 'presentation') {
@@ -1120,9 +1190,10 @@
         <p>文件夹和文件在同一个列表里。点击或双击文件夹进入。进入子文件夹后，用路径回到上级，例如「全部文件 / 资料夹」。文件夹不会打开预览。</p>
         <p>文件夹名后面会显示「共 N 个文件」，只统计该文件夹里的文件，不统计子文件夹里的文件。</p>
         <p>勾选复选框只用于多选、下载、删除和移动，不会打开预览。只有点击文件名，才会在右侧预览。</p>
+        <p>鼠标移到某一行时，文件名右侧会出现下载、重命名、移动到、删除图标。顶部搜索框右侧仍保留下载和删除。</p>
         <p>列表顶部可切换全部、最近、Word、Excel、PPT、SQL、MD、图片。类型页签按修改时间从新到旧排列。</p>
         <p>搜索只匹配文件名和文件夹名，不搜索正文。</p>
-        <p>点击文件后，右侧显示预览。列表仍留在主区域。PDF 会列出全部页面，用右侧预览的滚动条往下看完全文。</p>
+        <p>点击文件后，右侧显示预览。列表仍留在主区域。CSV 会按表格显示。PDF 会列出全部页面，用右侧预览的滚动条往下看完全文。</p>
         <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB，表格 ${limits.sheetMb} MB，演示 ${limits.slideMb} MB。超出后请下载打开。</p>
         <p>仓库占用只统计加密后的仓库数据。</p>
         <p>没有回收站。删除后不能在四库内恢复。</p>`,
@@ -1146,12 +1217,18 @@
     $('btn-new-folder-main').addEventListener('click', createFolderFlow);
     $('btn-rename').addEventListener('click', () => {
       const folderIds = selectedFolderIds();
-      if (folderIds.length !== 1 || selectedFileIds().length) {
-        toast('请选择一个文件夹再重命名。');
+      const fileIds = selectedFileIds();
+      if (folderIds.length === 1 && !fileIds.length) {
+        const folder = folderById(folderIds[0]);
+        if (folder) promptRename(folder);
         return;
       }
-      const folder = folderById(folderIds[0]);
-      if (folder) promptRename(folder);
+      if (fileIds.length === 1 && !folderIds.length) {
+        const file = state.files.find((item) => item.id === fileIds[0]);
+        if (file) promptRenameFile(file);
+        return;
+      }
+      toast('请选择一个文件或文件夹再重命名。');
     });
     document.querySelectorAll('#list-tabs .list-tab').forEach((tab) => {
       tab.addEventListener('click', () => {

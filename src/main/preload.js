@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('yunshen', {
   closePreview: () => ipcRenderer.invoke('files:closePreview'),
   createFolder: (parentId, name) => ipcRenderer.invoke('folders:create', { parentId, name }),
   renameFolder: (id, name) => ipcRenderer.invoke('folders:rename', { id, name }),
+  renameFile: (id, name) => ipcRenderer.invoke('files:rename', { id, name }),
   deleteFolder: (id) => ipcRenderer.invoke('folders:delete', { id }),
   search: (keyword) => ipcRenderer.invoke('files:search', { keyword }),
   activity: () => ipcRenderer.send('session:activity'),

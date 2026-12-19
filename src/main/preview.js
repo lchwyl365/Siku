@@ -13,10 +13,14 @@ const PREVIEW_LIMITS = {
 };
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp']);
-const TEXT_EXTS = new Set(['.txt', '.md', '.csv', '.log', '.json', '.xml', '.sql', '.js', '.java']);
+const TEXT_EXTS = new Set(['.txt', '.md', '.log', '.json', '.xml', '.sql', '.js', '.java']);
 const WORD_EXTS = new Set(['.docx', '.doc']);
 const SHEET_EXTS = new Set(['.xls', '.xlsx']);
 const SLIDE_EXTS = new Set(['.ppt', '.pptx']);
+const CSV_EXTS = new Set(['.csv']);
+const CSV_PREVIEW_ROWS = 500;
+const CSV_PREVIEW_COLS = 40;
+const CSV_CELL_MAX = 500;
 
 const MIME = {
   '.jpg': 'image/jpeg',
@@ -32,6 +36,7 @@ function previewKind(ext) {
   if (IMAGE_EXTS.has(e)) return 'image';
   if (e === '.pdf') return 'pdf';
   if (TEXT_EXTS.has(e)) return 'text';
+  if (CSV_EXTS.has(e)) return 'csv';
   if (WORD_EXTS.has(e)) return 'word';
   if (SHEET_EXTS.has(e)) return 'spreadsheet';
   if (SLIDE_EXTS.has(e)) return 'presentation';
@@ -39,7 +44,7 @@ function previewKind(ext) {
 }
 
 function limitFor(kind) {
-  if (kind === 'spreadsheet') return PREVIEW_LIMITS.sheet;
+  if (kind === 'spreadsheet' || kind === 'csv') return PREVIEW_LIMITS.sheet;
   if (kind === 'presentation') return PREVIEW_LIMITS.slide;
   return PREVIEW_LIMITS[kind] || 0;
 }
@@ -87,6 +92,82 @@ function sanitizeHtml(html) {
     .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/javascript:/gi, '');
+}
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  const src = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+      continue;
+    }
+    if (ch === ',') {
+      row.push(field);
+      field = '';
+      continue;
+    }
+    if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i += 1;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+      continue;
+    }
+    field += ch;
+  }
+  if (field.length || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  while (rows.length && rows[rows.length - 1].every((cell) => cell === '')) rows.pop();
+  return rows;
+}
+
+function csvCellHtml(value, tag) {
+  const text = String(value || '');
+  const clipped = text.length > CSV_CELL_MAX ? `${text.slice(0, CSV_CELL_MAX)}…` : text;
+  return `<${tag}>${escapeHtml(clipped) || '&nbsp;'}</${tag}>`;
+}
+
+function csvTableHtml(text) {
+  const rows = parseCsv(text);
+  if (!rows.length) {
+    return { html: '<p class="preview-placeholder">（表格没有可显示的内容）</p>', truncated: false };
+  }
+  const shown = rows.slice(0, CSV_PREVIEW_ROWS);
+  const widest = shown.reduce((max, row) => Math.max(max, row.length), 0);
+  const colCount = Math.min(CSV_PREVIEW_COLS, widest || 1);
+  const truncated = rows.length > CSV_PREVIEW_ROWS || widest > CSV_PREVIEW_COLS;
+  const header = shown[0] || [];
+  const body = shown.slice(1);
+  const headHtml = `<tr>${Array.from({ length: colCount }, (_, i) => csvCellHtml(header[i] || '', 'th')).join('')}</tr>`;
+  const bodyHtml = body.map((row) => `<tr>${Array.from({ length: colCount }, (_, i) => csvCellHtml(row[i] || '', 'td')).join('')}</tr>`).join('');
+  const note = truncated
+    ? `<p class="csv-note">预览显示前 ${shown.length} 行、前 ${colCount} 列。完整内容请下载后打开。</p>`
+    : '';
+  return {
+    html: `${note}<div class="csv-wrap"><table class="csv-table"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table></div>`,
+    truncated
+  };
 }
 
 function paragraphsFromText(text) {
@@ -151,6 +232,14 @@ async function buildPreview(file, plain) {
       text: decodeText(plain)
     };
   }
+  if (kind === 'csv') {
+    const table = csvTableHtml(decodeText(plain));
+    return {
+      kind: 'csv',
+      html: table.html,
+      truncated: table.truncated
+    };
+  }
   if (kind === 'word') {
     try {
       const html = file.ext === '.doc' ? await convertDoc(plain) : await convertDocx(plain);
@@ -194,5 +283,7 @@ module.exports = {
   IMAGE_EXTS,
   TEXT_EXTS,
   SHEET_EXTS,
-  SLIDE_EXTS
+  SLIDE_EXTS,
+  CSV_EXTS,
+  parseCsv
 };

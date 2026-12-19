@@ -78,6 +78,24 @@
             <div class="topbar-ops">
               <button id="btn-download" type="button">下载</button>
               <button id="btn-delete" type="button">删除</button>
+              <button id="btn-lock" type="button">锁定</button>
+              <div class="more">
+                <button id="btn-more" type="button">更多</button>
+                <div id="more-menu" class="menu" hidden>
+                  <button id="btn-export" type="button">导出备份</button>
+                  <button id="btn-restore" type="button">还原备份</button>
+                  <button id="btn-refresh-usage" type="button">刷新占用空间</button>
+                  <button id="btn-change-pw" type="button">修改密码</button>
+                  <div class="menu-font">
+                    <span>字体大小</span>
+                    <button type="button" data-font-choice="small">小</button>
+                    <button type="button" data-font-choice="medium">标准</button>
+                    <button type="button" data-font-choice="large">大</button>
+                  </div>
+                  <label class="autolock menu-autolock"><input id="chk-autolock" type="checkbox" checked /> 15 分钟无操作自动锁定</label>
+                  <button id="btn-help" type="button">使用说明</button>
+                </div>
+              </div>
             </div>
           </div>
         </header>
@@ -101,24 +119,6 @@
                 <button id="btn-new-folder-main">新建文件夹</button>
                 <button id="btn-rename">重命名</button>
                 <button id="btn-move">移动到</button>
-                <button id="btn-lock">锁定</button>
-                <div class="more">
-                  <button id="btn-more">更多</button>
-                  <div id="more-menu" class="menu" hidden>
-                    <button id="btn-export" type="button">导出备份</button>
-                    <button id="btn-restore" type="button">还原备份</button>
-                    <button id="btn-refresh-usage" type="button">刷新占用空间</button>
-                    <button id="btn-change-pw" type="button">修改密码</button>
-                    <div class="menu-font">
-                      <span>字体大小</span>
-                      <button type="button" data-font-choice="small">小</button>
-                      <button type="button" data-font-choice="medium">标准</button>
-                      <button type="button" data-font-choice="large">大</button>
-                    </div>
-                    <label class="autolock menu-autolock"><input id="chk-autolock" type="checkbox" checked /> 15 分钟无操作自动锁定</label>
-                    <button id="btn-help" type="button">使用说明</button>
-                  </div>
-                </div>
               </div>
               <div id="breadcrumb" class="breadcrumb" hidden></div>
               <div class="list-head-row">

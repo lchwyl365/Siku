@@ -299,20 +299,26 @@ async function main() {
       const search = document.querySelector('.search-wrap').getBoundingClientRect();
       const download = document.getElementById('btn-download').getBoundingClientRect();
       const del = document.getElementById('btn-delete').getBoundingClientRect();
+      const lock = document.getElementById('btn-lock').getBoundingClientRect();
+      const more = document.getElementById('btn-more').getBoundingClientRect();
       return {
         downloadRightOfSearch: download.left >= search.right - 1,
         deleteRightOfDownload: del.left >= download.right - 1,
-        nearRight: window.innerWidth - del.right < 48,
-        inActions: !!document.querySelector('.actions #btn-download')
+        lockRightOfDelete: lock.left >= del.right - 1,
+        moreRightOfLock: more.left >= lock.right - 1,
+        nearRight: window.innerWidth - more.right < 48,
+        inActions: !!document.querySelector('.actions #btn-download') || !!document.querySelector('.actions #btn-lock') || !!document.querySelector('.actions #btn-more'),
+        lockInTop: !!document.querySelector('.topbar #btn-lock'),
+        moreInTop: !!document.querySelector('.topbar #btn-more')
       };
     })()`);
-    if (!topOps.downloadRightOfSearch || !topOps.deleteRightOfDownload || !topOps.nearRight || topOps.inActions) {
-      throw new Error('download and delete should sit on the right of search: ' + JSON.stringify(topOps));
+    if (!topOps.downloadRightOfSearch || !topOps.deleteRightOfDownload || !topOps.lockRightOfDelete || !topOps.moreRightOfLock || !topOps.nearRight || topOps.inActions || !topOps.lockInTop || !topOps.moreInTop) {
+      throw new Error('download, delete, lock and more should sit on the right of search: ' + JSON.stringify(topOps));
     }
     const actionPlace = await cdp.evaluate(`(() => {
       const tab = document.querySelector('#list-tabs [data-tab="all"]').getBoundingClientRect();
       const search = document.querySelector('.search-wrap').getBoundingClientRect();
-      const ids = ['btn-upload', 'btn-upload-folder', 'btn-new-folder-main', 'btn-rename', 'btn-move', 'btn-lock', 'btn-more'];
+      const ids = ['btn-upload', 'btn-upload-folder', 'btn-new-folder-main', 'btn-rename', 'btn-move'];
       const buttons = ids.map((id) => {
         const el = document.getElementById(id);
         const box = el.getBoundingClientRect();
@@ -324,14 +330,16 @@ async function main() {
         belowSearch: buttons.every((item) => item.top >= search.bottom - 1),
         inTopbar: !!document.querySelector('.topbar .actions'),
         inList: ids.every((id) => !!document.querySelector('#list-pane #' + id)),
+        lockInList: !!document.querySelector('#list-pane #btn-lock'),
+        moreInList: !!document.querySelector('#list-pane #btn-more'),
         downloadInTop: !!document.querySelector('.topbar #btn-download'),
         deleteInTop: !!document.querySelector('.topbar #btn-delete')
       };
     })()`);
-    if (actionPlace.labels !== '上传|上传文件夹|新建文件夹|重命名|移动到|锁定|更多' || !actionPlace.belowTab || !actionPlace.belowSearch || actionPlace.inTopbar || !actionPlace.inList || !actionPlace.downloadInTop || !actionPlace.deleteInTop) {
+    if (actionPlace.labels !== '上传|上传文件夹|新建文件夹|重命名|移动到' || !actionPlace.belowTab || !actionPlace.belowSearch || actionPlace.inTopbar || !actionPlace.inList || actionPlace.lockInList || actionPlace.moreInList || !actionPlace.downloadInTop || !actionPlace.deleteInTop) {
       throw new Error('upload actions should sit below the 全部 tab: ' + JSON.stringify(actionPlace));
     }
-    await cdp.shot('41-actions-under-tabs.png');
+    await cdp.shot('42-lock-more-top.png');
     const hoverTarget = await cdp.evaluate(`(() => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
       row.scrollIntoView({ block: 'center' });

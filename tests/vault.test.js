@@ -99,6 +99,15 @@ describe('vault crypto and files', () => {
     assert.equal(byCat.some((f) => f.name === '照片.png'), true);
     const miss = vault.searchFiles(index, '不存在的关键字xyz');
     assert.equal(miss.length, 0);
+    const byAll = vault.searchFiles(index, '全部文件');
+    assert.equal(byAll.length, index.files.length);
+    assert.equal(byAll.some((f) => f.name === '照片.png'), true);
+    const byAllPart = vault.searchFiles(index, '全部');
+    assert.equal(byAllPart.length, index.files.length);
+    const byUncat = vault.searchFiles(index, '未分类');
+    assert.equal(byUncat.some((f) => f.name === '照片.png'), false);
+    assert.equal(byUncat.some((f) => f.name === '说明.txt'), true);
+    assert.equal(byUncat.every((f) => f.categoryId === 'uncategorized'), true);
     vault.renameCategory(index, cat.id, '合同材料');
     assert.equal(vault.publicState(index).files.find((f) => f.id === file.id).categoryName, '合同材料');
   });
@@ -172,6 +181,37 @@ describe('vault crypto and files', () => {
     const recovered = vault.unlockVault(recRoot, PASSWORD);
     assert.equal(recovered.index.files.length >= 1, true);
     fs.rmSync(recRoot, { recursive: true, force: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  });
+});
+
+describe('system category search', () => {
+  it('matches 全部文件, 全部, 未分类 and user category names', () => {
+    const root = makeRoot();
+    const opened = vault.setupVault(root, PASSWORD, PASSWORD);
+    const src = makeRoot();
+    vault.addFileFromPath(root, opened.masterKey, opened.index, writeSample(src, '照片.png', png1x1()), 'uncategorized');
+    vault.addFileFromPath(root, opened.masterKey, opened.index, writeSample(src, '说明.txt', '合同草稿'), 'uncategorized');
+    const cat = vault.createCategory(opened.index, '合同');
+    const photo = opened.index.files.find((f) => f.name === '照片.png');
+    vault.moveFiles(opened.index, [photo.id], cat.id);
+
+    const byUserCat = vault.searchFiles(opened.index, '合同');
+    assert.equal(byUserCat.some((f) => f.name === '照片.png'), true);
+
+    const byAllName = vault.searchFiles(opened.index, '全部文件');
+    assert.equal(byAllName.length, 2);
+    assert.equal(byAllName.some((f) => f.name === '照片.png'), true);
+
+    const byAllPart = vault.searchFiles(opened.index, '全部');
+    assert.equal(byAllPart.length, 2);
+    assert.equal(byAllPart.some((f) => f.name === '照片.png'), true);
+
+    const byUncat = vault.searchFiles(opened.index, '未分类');
+    assert.equal(byUncat.some((f) => f.name === '说明.txt'), true);
+    assert.equal(byUncat.some((f) => f.name === '照片.png'), false);
+
+    fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(src, { recursive: true, force: true });
   });
 });

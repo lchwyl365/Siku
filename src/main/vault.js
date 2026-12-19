@@ -596,13 +596,24 @@ function writeDownload(destPath, plain) {
   }
 }
 
+const ALL_FILES_NAME = '全部文件';
+
+function categoryNameMatches(name, keyword, lowerKeyword) {
+  const text = String(name || '');
+  return text.toLowerCase().includes(lowerKeyword) || text.includes(keyword);
+}
+
 function searchFiles(index, keyword) {
   const q = String(keyword || '').trim();
   if (!q) return index.files.map((f) => publicFile(index, f));
   const lower = q.toLowerCase();
+  // 「全部文件」是系统分类，不写入索引分类表，但名称匹配时覆盖仓库内全部已入库文件。
+  if (categoryNameMatches(ALL_FILES_NAME, q, lower)) {
+    return index.files.map((f) => publicFile(index, f));
+  }
   const matchedCats = new Set(
     index.categories
-      .filter((c) => c.name.toLowerCase().includes(lower) || c.name.includes(q))
+      .filter((c) => categoryNameMatches(c.name, q, lower))
       .map((c) => c.id)
   );
   return index.files

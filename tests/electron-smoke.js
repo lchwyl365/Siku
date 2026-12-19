@@ -268,6 +268,22 @@ async function main() {
     if (!moved.ok) throw new Error('move failed');
     const catSearch = await cdp.evaluate(`window.yunshen.search('合同')`);
     if (!catSearch.files.some((f) => f.name === '文档.docx')) throw new Error('category search failed');
+    const allSearch = await cdp.evaluate(`window.yunshen.search('全部文件')`);
+    const allPartSearch = await cdp.evaluate(`window.yunshen.search('全部')`);
+    const stateAfterMove = await cdp.evaluate(`window.yunshen.getState()`);
+    if (!allSearch.ok || allSearch.files.length !== stateAfterMove.state.files.length) {
+      throw new Error('search 全部文件 did not return every file');
+    }
+    if (!allPartSearch.ok || !allPartSearch.files.some((f) => f.name === '照片.png')) {
+      throw new Error('search 全部 missed 照片.png');
+    }
+    const uncatSearch = await cdp.evaluate(`window.yunshen.search('未分类')`);
+    if (!uncatSearch.ok || uncatSearch.files.some((f) => f.name === '文档.docx')) {
+      throw new Error('search 未分类 incorrectly included categorized file');
+    }
+    if (!uncatSearch.files.some((f) => f.name === '照片.png')) {
+      throw new Error('search 未分类 missed uncategorized file');
+    }
 
     await cdp.evaluate('window.yunshen.lock()');
     await cdp.reloadAndWait();

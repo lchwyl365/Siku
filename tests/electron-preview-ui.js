@@ -309,6 +309,7 @@ async function main() {
     }
     const hoverTarget = await cdp.evaluate(`(() => {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
+      row.scrollIntoView({ block: 'center' });
       const box = row.getBoundingClientRect();
       return { x: Math.round(box.left + 120), y: Math.round(box.top + box.height / 2) };
     })()`);
@@ -318,14 +319,21 @@ async function main() {
       const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
       const actions = row.querySelector('.row-actions');
       const other = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('资料.pdf'));
+      const button = actions.querySelector('.row-action');
+      const icon = button.querySelector('svg');
+      const color = getComputedStyle(button).color;
+      const channels = (color.match(/\\d+/g) || []).map(Number);
       return {
         display: getComputedStyle(actions).display,
         otherDisplay: getComputedStyle(other.querySelector('.row-actions')).display,
         labels: [...actions.querySelectorAll('.row-action')].map((btn) => btn.getAttribute('aria-label')).join('|'),
-        previewHidden: document.getElementById('preview-pane').hidden
+        previewHidden: document.getElementById('preview-pane').hidden,
+        color,
+        dark: channels.length >= 3 && channels[0] <= 40 && channels[1] <= 40 && channels[2] <= 40,
+        stroke: parseFloat(getComputedStyle(icon).strokeWidth)
       };
     })()`);
-    if (hoverActions.display === 'none' || hoverActions.otherDisplay !== 'none' || hoverActions.labels !== '下载|重命名|移动到|删除' || !hoverActions.previewHidden) {
+    if (hoverActions.display === 'none' || hoverActions.otherDisplay !== 'none' || hoverActions.labels !== '下载|重命名|移动到|删除' || !hoverActions.previewHidden || !hoverActions.dark || !(hoverActions.stroke >= 2.2)) {
       throw new Error('row hover actions missing: ' + JSON.stringify(hoverActions));
     }
     await cdp.shot('34-row-actions.png');
@@ -580,6 +588,38 @@ async function main() {
     })`);
     if (!(dragged.width >= previewSize.width + 80) || !dragged.listVisible || dragged.previewHidden) {
       throw new Error('dragging preview edge should widen preview: ' + JSON.stringify({ previewSize, dragged }));
+    }
+    const squeezed = await cdp.evaluate(`(() => {
+      const tabs = [...document.querySelectorAll('#list-tabs .list-tab')];
+      const allTab = tabs[0].getBoundingClientRect();
+      const imageTab = tabs[tabs.length - 1].getBoundingClientRect();
+      const headers = [...document.querySelectorAll('th')];
+      const typeHeader = headers.find((th) => th.innerText.includes('类型'));
+      const sizeHeader = headers.find((th) => th.innerText.includes('大小'));
+      const timeHeader = headers.find((th) => th.innerText.includes('修改时间'));
+      const name = [...document.querySelectorAll('.file-name')].find((el) => el.textContent === '说明.txt');
+      const folder = [...document.querySelectorAll('.file-name')].find((el) => el.textContent === '资料夹');
+      const timeRow = [...document.querySelectorAll('#file-body tr')].find((row) => row.innerText.includes('说明.txt'));
+      const timeCell = timeRow && timeRow.querySelector('td:last-child');
+      const line = (el) => el && getComputedStyle(el).whiteSpace === 'nowrap' && el.scrollHeight <= el.clientHeight + 1 && el.getBoundingClientRect().height < 48;
+      const cellLine = (el) => el && getComputedStyle(el).whiteSpace === 'nowrap' && el.scrollHeight <= el.clientHeight + 2;
+      return {
+        imageSameRow: Math.abs(imageTab.top - allTab.top) < 4,
+        tabsNowrap: getComputedStyle(document.getElementById('list-tabs')).flexWrap === 'nowrap',
+        typeLine: line(typeHeader),
+        sizeLine: line(sizeHeader),
+        timeHeaderLine: line(timeHeader),
+        timeCellLine: cellLine(timeCell),
+        timeText: timeCell && timeCell.innerText.trim(),
+        nameLine: line(name),
+        nameText: name && name.textContent,
+        folderLine: line(folder),
+        folderText: folder && folder.textContent,
+        nameOverflow: name ? name.scrollWidth - name.clientWidth : 99
+      };
+    })()`);
+    if (!squeezed.imageSameRow || !squeezed.tabsNowrap || !squeezed.typeLine || !squeezed.sizeLine || !squeezed.timeHeaderLine || !squeezed.timeCellLine || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(squeezed.timeText || '') || !squeezed.nameLine || squeezed.nameText !== '说明.txt' || !squeezed.folderLine || squeezed.folderText !== '资料夹' || squeezed.nameOverflow > 1) {
+      throw new Error('widened preview squeezed the file list: ' + JSON.stringify(squeezed));
     }
     await cdp.shot('37-preview-resized.png');
     await backToFiles();

@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' blob:; font-src 'self' data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>四库</title>
+  <link rel="icon" href="./icon.png" />
   <link rel="stylesheet" href="./styles.css" />
   <script src="../../node_modules/pdfjs-dist/build/pdf.min.js"></script>
   <script src="./vendor/office-viewer.js"></script>
@@ -12,40 +13,10 @@
 <body>
   <div class="window-shell">
     <header id="titlebar" class="titlebar">
-      <nav class="titlebar-menus" id="titlebar-menus">
-        <div class="title-menu">
-          <button type="button" class="title-menu-btn" data-menu="menu-file">文件</button>
-          <div id="menu-file" class="menu title-dropdown" hidden>
-            <button type="button" id="menu-upload">上传</button>
-            <button type="button" id="menu-download">下载</button>
-            <button type="button" id="menu-export">导出备份</button>
-            <button type="button" id="menu-restore">还原备份</button>
-            <button type="button" id="menu-lock">锁定</button>
-            <button type="button" id="menu-quit">退出</button>
-          </div>
-        </div>
-        <div class="title-menu">
-          <button type="button" class="title-menu-btn" data-menu="menu-edit">编辑</button>
-          <div id="menu-edit" class="menu title-dropdown" hidden>
-            <button type="button" id="menu-delete">删除</button>
-            <button type="button" id="menu-move">移动到分类</button>
-            <button type="button" id="menu-password">修改密码</button>
-          </div>
-        </div>
-        <div class="title-menu">
-          <button type="button" class="title-menu-btn" data-menu="menu-view">查看</button>
-          <div id="menu-view" class="menu title-dropdown" hidden>
-            <button type="button" id="menu-all-files">全部文件</button>
-            <button type="button" id="menu-usage">刷新占用空间</button>
-          </div>
-        </div>
-        <div class="title-menu">
-          <button type="button" class="title-menu-btn" data-menu="menu-help">帮助</button>
-          <div id="menu-help" class="menu title-dropdown" hidden>
-            <button type="button" id="menu-help-doc">使用说明</button>
-          </div>
-        </div>
-      </nav>
+      <div class="titlebar-brand" id="titlebar-brand">
+        <img class="titlebar-icon" src="./icon.png" alt="" />
+        <span class="titlebar-name">四库</span>
+      </div>
       <div class="titlebar-drag" id="titlebar-drag"></div>
       <div class="window-controls">
         <button id="btn-win-min" class="win-btn" type="button" title="最小化" aria-label="最小化">
@@ -61,25 +32,40 @@
     </header>
 
     <div id="auth-view" class="auth-view">
-      <div class="auth-card">
-        <div class="brand-mark">四库</div>
-        <p class="brand-sub">经史子集，汇于一库</p>
-        <div id="setup-fields" hidden>
-          <label>设置密码</label>
-          <input id="setup-password" type="password" autocomplete="new-password" />
-          <label>确认密码</label>
-          <input id="setup-confirm" type="password" autocomplete="new-password" />
-          <button id="btn-setup" class="primary wide">创建仓库</button>
-        </div>
-        <div id="unlock-fields" hidden>
-          <label>仓库密码</label>
-          <input id="unlock-password" type="password" autocomplete="current-password" />
-          <button id="btn-unlock" class="primary wide">解锁</button>
-        </div>
-        <p id="auth-error" class="error" hidden></p>
-        <p class="hint">忘记密码无法找回。四库不保存密码，也无法在忘记后恢复文件。</p>
-        <p class="hint muted">密码最短 8 位，可使用字母、数字与常见符号。</p>
-        <button id="btn-restore-auth" class="ghost wide" type="button">从备份还原</button>
+      <div class="auth-shelf" aria-hidden="true">
+        <span>经</span><span>史</span><span>子</span><span>集</span>
+        <span>经</span><span>史</span><span>子</span><span>集</span>
+        <span>经</span><span>史</span><span>子</span><span>集</span>
+      </div>
+      <div class="auth-book">
+        <section class="auth-leaf">
+          <img class="auth-seal" src="./icon.png" alt="" />
+          <div class="brand-mark">四库</div>
+          <p class="brand-sub">经史子集，汇于一库</p>
+          <p class="auth-verse">经以载道，史以纪事。<br />子以立言，集以抒情。</p>
+          <div class="auth-cases" aria-hidden="true">
+            <span>经</span><span>史</span><span>子</span><span>集</span>
+          </div>
+        </section>
+        <section class="auth-card">
+          <p class="auth-card-kicker">启函</p>
+          <div id="setup-fields" hidden>
+            <label>设置密码</label>
+            <input id="setup-password" type="password" autocomplete="new-password" />
+            <label>确认密码</label>
+            <input id="setup-confirm" type="password" autocomplete="new-password" />
+            <button id="btn-setup" class="primary wide">创建仓库</button>
+          </div>
+          <div id="unlock-fields" hidden>
+            <label>仓库密码</label>
+            <input id="unlock-password" type="password" autocomplete="current-password" />
+            <button id="btn-unlock" class="primary wide">解锁</button>
+          </div>
+          <p id="auth-error" class="error" hidden></p>
+          <p class="hint">忘记密码无法找回。四库不保存密码，也无法在忘记后恢复文件。</p>
+          <p class="hint muted">密码最短 8 位，可使用字母、数字与常见符号。</p>
+          <button id="btn-restore-auth" class="ghost wide" type="button">从备份还原</button>
+        </section>
       </div>
     </div>
 
@@ -120,8 +106,11 @@
             <div class="more">
               <button id="btn-more">更多</button>
               <div id="more-menu" class="menu" hidden>
-                <button id="btn-change-pw">修改密码</button>
-                <button id="btn-help">使用说明</button>
+                <button id="btn-export" type="button">导出备份</button>
+                <button id="btn-restore" type="button">还原备份</button>
+                <button id="btn-refresh-usage" type="button">刷新占用空间</button>
+                <button id="btn-change-pw" type="button">修改密码</button>
+                <button id="btn-help" type="button">使用说明</button>
               </div>
             </div>
           </div>

@@ -117,6 +117,18 @@ async function main() {
     const cdp = new Cdp(page.webSocketDebuggerUrl);
     await cdp.connect();
     await sleep(700);
+    const setupLook = await cdp.evaluate(`({
+      mark: document.querySelector('.brand-mark').textContent,
+      sub: document.querySelector('.brand-sub').textContent,
+      seal: document.querySelector('.auth-seal') && document.querySelector('.auth-seal').naturalWidth,
+      cases: document.querySelector('.auth-cases') && document.querySelector('.auth-cases').innerText,
+      setup: !document.getElementById('setup-fields').hidden,
+      hint: document.querySelector('#auth-view .hint').innerText
+    })`);
+    if (setupLook.mark !== '四库' || setupLook.sub !== '经史子集，汇于一库' || !setupLook.seal || !/经/.test(setupLook.cases) || !setupLook.setup) {
+      throw new Error('setup page missing siku imagery: ' + JSON.stringify(setupLook));
+    }
+    if (!/忘记密码无法找回/.test(setupLook.hint)) throw new Error('forgotten password hint missing');
     await cdp.shot('01-setup.png');
 
     await cdp.evaluate(`(async () => {
@@ -126,6 +138,26 @@ async function main() {
       await new Promise(r => setTimeout(r, 800));
     })()`);
     await cdp.shot('02-empty-main.png');
+
+    await cdp.evaluate(`(async () => {
+      document.getElementById('btn-lock').click();
+      await new Promise(r => setTimeout(r, 500));
+    })()`);
+    const unlockLook = await cdp.evaluate(`({
+      unlock: !document.getElementById('unlock-fields').hidden,
+      auth: !document.getElementById('auth-view').hidden,
+      hint: document.querySelector('#auth-view .hint').innerText,
+      restore: document.getElementById('btn-restore-auth').innerText
+    })`);
+    if (!unlockLook.unlock || !unlockLook.auth || !/忘记密码无法找回/.test(unlockLook.hint) || unlockLook.restore !== '从备份还原') {
+      throw new Error('unlock page incomplete: ' + JSON.stringify(unlockLook));
+    }
+    await cdp.shot('10-locked.png');
+    await cdp.evaluate(`(async () => {
+      document.getElementById('unlock-password').value = '${PASSWORD}';
+      document.getElementById('btn-unlock').click();
+      await new Promise(r => setTimeout(r, 800));
+    })()`);
 
     const upload = await cdp.evaluate(`window.yunshen.uploadPaths(${JSON.stringify([
       path.join(SRC, '说明.txt'),
@@ -157,16 +189,27 @@ async function main() {
     }
 
     const chrome = await cdp.evaluate(`({
-      menus: document.getElementById('titlebar-menus').innerText,
+      titlebar: document.getElementById('titlebar').innerText,
+      menus: !!document.getElementById('titlebar-menus'),
+      name: document.querySelector('.titlebar-name') && document.querySelector('.titlebar-name').textContent,
+      icon: !!document.querySelector('.titlebar-icon'),
+      iconSrc: document.querySelector('.titlebar-icon') && document.querySelector('.titlebar-icon').getAttribute('src'),
+      iconReady: !!(document.querySelector('.titlebar-icon') && document.querySelector('.titlebar-icon').naturalWidth),
       min: !!document.getElementById('btn-win-min'),
       max: !!document.getElementById('btn-win-max'),
       close: !!document.getElementById('btn-win-close'),
+      more: document.getElementById('more-menu').textContent,
       filesTab: document.getElementById('tab-files').innerText,
       usage: document.getElementById('usage-box').innerText,
       subtitleOk: true
     })`);
-    if (!/文件/.test(chrome.menus) || !/帮助/.test(chrome.menus)) throw new Error('title menus missing');
+    if (chrome.menus) throw new Error('title menus should be removed');
+    if (chrome.name !== '四库' || !chrome.icon || chrome.iconSrc !== './icon.png' || !chrome.iconReady) {
+      throw new Error('title bar brand missing: ' + JSON.stringify(chrome));
+    }
+    if (/文件|编辑|查看|帮助/.test(chrome.titlebar)) throw new Error('title bar still has menus: ' + chrome.titlebar);
     if (!chrome.min || !chrome.max || !chrome.close) throw new Error('window buttons missing');
+    if (!/导出备份/.test(chrome.more) || !/还原备份/.test(chrome.more)) throw new Error('backup actions missing from more menu');
     if (!chrome.filesTab.includes('全部文件')) throw new Error('files tab missing');
     const brand = await cdp.evaluate(`({
       title: document.title,

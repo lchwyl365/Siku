@@ -846,11 +846,6 @@
     $('usage-vault').textContent = formatSize(res.usage.vaultBytes || 0);
   }
 
-  function closeTitleMenus() {
-    document.querySelectorAll('.title-dropdown').forEach((menu) => { menu.hidden = true; });
-    document.querySelectorAll('.title-menu-btn').forEach((btn) => btn.classList.remove('open'));
-  }
-
   function setMaximizedButton(maximized) {
     const btn = $('btn-win-max');
     btn.classList.toggle('restored', !!maximized);
@@ -990,28 +985,10 @@
       const res = await api.windowToggleMaximize();
       setMaximizedButton(res && res.maximized);
     });
-    document.querySelectorAll('.title-menu-btn').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const menu = $(btn.dataset.menu);
-        const open = menu.hidden;
-        closeTitleMenus();
-        menu.hidden = !open;
-        btn.classList.toggle('open', open);
-      });
+    $('titlebar-brand').addEventListener('dblclick', async () => {
+      const res = await api.windowToggleMaximize();
+      setMaximizedButton(res && res.maximized);
     });
-    $('menu-upload').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) uploadPicked(); });
-    $('menu-download').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) downloadSelected(); });
-    $('menu-export').addEventListener('click', () => { closeTitleMenus(); exportBackup(); });
-    $('menu-restore').addEventListener('click', () => { closeTitleMenus(); restoreBackupFlow(); });
-    $('menu-lock').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) doLock(); });
-    $('menu-quit').addEventListener('click', () => { closeTitleMenus(); api.windowClose(); });
-    $('menu-delete').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) deleteSelected(); });
-    $('menu-move').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) moveSelected(); });
-    $('menu-password').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) changePassword(); });
-    $('menu-all-files').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) { selectCategory('all'); activateTab('files'); } });
-    $('menu-usage').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) refreshUsage(); });
-    $('menu-help-doc').addEventListener('click', () => { closeTitleMenus(); showHelp(); });
     api.windowIsMaximized().then((res) => setMaximizedButton(res && res.maximized));
     api.onWindowState((payload) => setMaximizedButton(payload && payload.maximized));
     $('btn-new-cat').addEventListener('click', async () => {
@@ -1024,6 +1001,9 @@
     $('nav-all').addEventListener('click', () => selectCategory('all'));
     $('nav-uncat').addEventListener('click', () => selectCategory('uncategorized'));
     $('btn-more').addEventListener('click', () => { $('more-menu').hidden = !$('more-menu').hidden; });
+    $('btn-export').addEventListener('click', () => { $('more-menu').hidden = true; exportBackup(); });
+    $('btn-restore').addEventListener('click', () => { $('more-menu').hidden = true; restoreBackupFlow(); });
+    $('btn-refresh-usage').addEventListener('click', () => { $('more-menu').hidden = true; refreshUsage(); });
     $('btn-change-pw').addEventListener('click', () => { $('more-menu').hidden = true; changePassword(); });
     $('btn-help').addEventListener('click', () => { $('more-menu').hidden = true; showHelp(); });
     $('chk-autolock').addEventListener('change', async () => {
@@ -1092,7 +1072,6 @@
       if (!$('btn-more').contains(e.target) && !$('more-menu').contains(e.target)) {
         $('more-menu').hidden = true;
       }
-      if (!e.target.closest('.title-menu')) closeTitleMenus();
     });
   }
 

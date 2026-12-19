@@ -87,6 +87,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 680,
     title: '四库',
+    icon: path.join(__dirname, '..', 'renderer', 'icon.png'),
     backgroundColor: '#f4f6f8',
     autoHideMenuBar: true,
     frame: false,

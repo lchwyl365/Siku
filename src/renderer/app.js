@@ -261,7 +261,7 @@
       const timeText = formatTime(row.mtime);
       tr.innerHTML = `
         <td class="col-check"><input type="checkbox" ${selected ? 'checked' : ''} /></td>
-        <td><div class="name-cell">${iconHtml(row.kind, iconLabel(row.kind))}<span>${escapeHtml(row.name)}</span></div></td>
+        <td><div class="name-cell">${iconHtml(row.kind, iconLabel(row.kind))}<span class="file-name">${escapeHtml(row.name)}</span></div></td>
         <td>${escapeHtml(row.type || '')}</td>
         <td>${escapeHtml(sizeText)}</td>
         <td>${escapeHtml(timeText)}</td>`;
@@ -285,7 +285,6 @@
       else state[key].delete(row.id);
       state.lastClicked = row.rowKind + ':' + row.id;
       renderList();
-      if (row.rowKind === 'file' && e.target.checked) openPreview(row);
       return;
     }
     if (e.shiftKey && state.lastClicked) {
@@ -302,18 +301,27 @@
         if (item.rowKind === 'folder') state.selectedFolders.add(item.id);
         else state.selected.add(item.id);
       }
-    } else if (e.ctrlKey || e.metaKey) {
+      state.lastClicked = row.rowKind + ':' + row.id;
+      renderList();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
       if (state[key].has(row.id)) state[key].delete(row.id);
       else state[key].add(row.id);
-    } else {
-      state.selected.clear();
-      state.selectedFolders.clear();
-      state[key].add(row.id);
+      state.lastClicked = row.rowKind + ':' + row.id;
+      renderList();
+      return;
     }
+    if (row.rowKind === 'folder') {
+      openFolder(row.id);
+      return;
+    }
+    state.selected.clear();
+    state.selectedFolders.clear();
+    state.selected.add(row.id);
     state.lastClicked = row.rowKind + ':' + row.id;
     renderList();
-    if (row.rowKind === 'file' && !e.shiftKey) openPreview(row);
-    if (row.rowKind === 'folder' && !e.ctrlKey && !e.metaKey && !e.shiftKey) closePreview(false);
+    if (e.target.closest && e.target.closest('.name-cell')) openPreview(row);
   }
 
   function selectedFileIds() {
@@ -1115,7 +1123,8 @@
         <p>下载到本地的文件是明文，不再受四库密码保护。</p>
         <p>导出的备份仍是加密数据，拷到另一台电脑后需要原密码才能还原。忘记密码时，备份也不能还原出明文。</p>
         <p>可以新建文件夹，也可以把文件夹直接拖进窗口。文件夹里的文件会加密保存，并保留原来的文件夹结构。</p>
-        <p>文件夹和文件在同一个列表里。双击文件夹进入，用「返回上级」或路径回到上一层。</p>
+        <p>文件夹和文件在同一个列表里。点击或双击文件夹进入，用「返回上级」或路径回到上一层。文件夹不会打开预览。</p>
+        <p>勾选复选框只用于多选、下载、删除和移动，不会打开预览。只有点击文件名，才会在右侧预览。</p>
         <p>列表顶部可切换全部、最近、Word、Excel、PPT、SQL、MD、图片。类型页签按修改时间从新到旧排列。</p>
         <p>搜索只匹配文件名和文件夹名，不搜索正文。</p>
         <p>点击文件后，右侧显示预览。列表仍留在主区域。PDF 会列出全部页面，用右侧预览的滚动条往下看完全文。</p>

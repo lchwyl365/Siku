@@ -230,7 +230,8 @@ async function main() {
         const rows = [...document.querySelectorAll('#file-body tr')];
         const row = rows.find(r => r.innerText.includes(${JSON.stringify(name)}));
         if (!row) throw new Error('row missing: ' + ${JSON.stringify(name)});
-        row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const target = row.querySelector('.file-name') || row;
+        target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await new Promise(r => setTimeout(r, 900));
       })()`);
     }
@@ -286,6 +287,44 @@ async function main() {
       throw new Error('type icons missing: ' + JSON.stringify(icons));
     }
     if (!icons.list.includes('资料夹')) throw new Error('uploaded folder missing from list');
+    await cdp.evaluate(`(async () => {
+      const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
+      const box = row.querySelector('input[type="checkbox"]');
+      box.click();
+      await new Promise((r) => setTimeout(r, 300));
+    })()`);
+    const checkedOnly = await cdp.evaluate(`({
+      previewHidden: document.getElementById('preview-pane').hidden,
+      checked: [...document.querySelectorAll('#file-body tr')].some((row) => row.innerText.includes('说明.txt') && row.querySelector('input[type="checkbox"]').checked),
+      title: document.getElementById('scope-title').textContent
+    })`);
+    if (!checkedOnly.previewHidden || !checkedOnly.checked || checkedOnly.title !== '全部文件') {
+      throw new Error('checkbox opened preview or failed to select: ' + JSON.stringify(checkedOnly));
+    }
+    await cdp.shot('32-checkbox-no-preview.png');
+    await cdp.evaluate(`(async () => {
+      const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('说明.txt'));
+      row.querySelector('input[type="checkbox"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+    })()`);
+    await cdp.evaluate(`(async () => {
+      const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('资料夹'));
+      row.querySelector('input[type="checkbox"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+    })()`);
+    const folderChecked = await cdp.evaluate(`({
+      title: document.getElementById('scope-title').textContent,
+      previewHidden: document.getElementById('preview-pane').hidden,
+      checked: [...document.querySelectorAll('#file-body tr')].some((row) => row.innerText.includes('资料夹') && row.querySelector('input[type="checkbox"]').checked)
+    })`);
+    if (folderChecked.title !== '全部文件' || !folderChecked.previewHidden || !folderChecked.checked) {
+      throw new Error('folder checkbox entered folder or opened preview: ' + JSON.stringify(folderChecked));
+    }
+    await cdp.evaluate(`(async () => {
+      const row = [...document.querySelectorAll('#file-body tr')].find((item) => item.innerText.includes('资料夹'));
+      row.querySelector('input[type="checkbox"]').click();
+      await new Promise((r) => setTimeout(r, 200));
+    })()`);
     await cdp.evaluate(`document.querySelector('#list-tabs [data-tab="word"]').click()`);
     await sleep(200);
     const wordTab = await cdp.evaluate(`({

@@ -30,6 +30,19 @@ contextBridge.exposeInMainWorld('yunshen', {
       return '';
     }
   },
+  usage: () => ipcRenderer.invoke('vault:usage'),
+  exportBackup: () => ipcRenderer.invoke('vault:exportBackup'),
+  pickBackup: () => ipcRenderer.invoke('vault:pickBackup'),
+  restoreBackup: (payload) => ipcRenderer.invoke('vault:restoreBackup', payload),
+  windowMinimize: () => ipcRenderer.invoke('window:minimize'),
+  windowToggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
+  windowClose: () => ipcRenderer.invoke('window:close'),
+  windowIsMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+  onWindowState: (handler) => {
+    const listener = (_event, payload) => handler(payload);
+    ipcRenderer.on('window:state', listener);
+    return () => ipcRenderer.removeListener('window:state', listener);
+  },
   onAutoLock: (handler) => {
     const listener = () => handler();
     ipcRenderer.on('session:autoLocked', listener);

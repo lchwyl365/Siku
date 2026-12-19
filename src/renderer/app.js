@@ -21,7 +21,9 @@
     zoom: 1,
     pdfDoc: null,
     pdfPage: 1,
-    limits: null
+    limits: null,
+    activeTab: 'files',
+    previewTabs: []
   };
 
   function $(id) { return document.getElementById(id); }
@@ -65,6 +67,7 @@
     $('chk-autolock').checked = state.settings.autoLock !== false;
     renderSidebar();
     renderList();
+    refreshUsage();
   }
 
   function currentFiles() {
@@ -216,7 +219,7 @@
     state.search = '';
     $('search').value = '';
     state.selected.clear();
-    closePreview(false);
+    activateTab('files');
     renderSidebar();
     renderList();
   }
@@ -234,7 +237,7 @@
     $('setup-password').value = '';
     $('setup-confirm').value = '';
     $('unlock-password').value = '';
-    closePreview(false);
+    closeAllPreviews(false);
   }
 
   function showApp() {
@@ -284,7 +287,7 @@
   }
 
   async function doLock() {
-    await closePreview(true);
+    await closeAllPreviews(true);
     await api.lock();
     const status = await api.status();
     showAuth(status.initialized);
@@ -471,11 +474,11 @@
     const okCount = (res.results || []).filter((r) => r.ok).length;
     const fail = (res.results || []).filter((r) => !r.ok && !r.skipped);
     if (fail.length) toast(`下载完成 ${okCount} 个，失败 ${fail.length} 个：${fail[0].message}`);
-    else toast(`已下载 ${okCount} 个文件。下载结果不受云深密码保护，请自行保管。`);
+    else toast(`已下载 ${okCount} 个文件。下载结果不受四库密码保护，请自行保管。`);
     if (okCount) {
       openModal({
         title: '下载完成',
-        bodyHtml: '<p>下载到本地的文件是普通明文，不再受云深密码保护，请自行保管。</p>',
+        bodyHtml: '<p>下载到本地的文件是普通明文，不再受四库密码保护，请自行保管。</p>',
         hideCancel: true,
         onOk: () => true
       });
@@ -486,8 +489,8 @@
     const files = selectedFiles();
     if (!files.length) return toast('请先选择要删除的文件。');
     const text = files.length === 1
-      ? `确定删除文件「${files[0].name}」？删除后不能在云深内恢复。`
-      : `确定删除选中的 ${files.length} 个文件？删除后不能在云深内恢复。`;
+      ? `确定删除文件「${files[0].name}」？删除后不能在四库内恢复。`
+      : `确定删除选中的 ${files.length} 个文件？删除后不能在四库内恢复。`;
     openModal({
       title: '确认删除',
       bodyHtml: `<p>${escapeHtml(text)}</p>`,
@@ -497,6 +500,7 @@
         if (!res.ok) { toast(res.message); return false; }
         state.selected.clear();
         applyState(res.state);
+        files.forEach((file) => closePreviewTab(file.id, false));
         if (state.searchActive) await runSearch($('search').value);
       }
     });
@@ -536,23 +540,228 @@
     renderList();
   }
 
-  function hidePreviewTools() {
-    ['btn-zoom-in', 'btn-zoom-out', 'btn-prev-page', 'btn-next-page', 'page-label'].forEach((id) => {
-      $(id).hidden = true;
+  function previewTab(id) {
+    return state.previewTabs.find((tab) => tab.id === id) || null;
+  }
+
+  function renderTabs() {
+    const filesTab = $('tab-files');
+    filesTab.classList.toggle('active', state.activeTab === 'files');
+    filesTab.setAttribute('aria-selected', state.activeTab === 'files' ? 'true' : 'false');
+    const box = $('preview-tabs');
+    box.innerHTML = '';
+    state.previewTabs.forEach((tab) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tab' + (state.activeTab === tab.id ? ' active' : '');
+      btn.dataset.tab = tab.id;
+      btn.setAttribute('role', 'tab');
+      btn.innerHTML = `<span class="tab-label">${escapeHtml(tab.file.name)}</span>`;
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'tab-close';
+      close.title = '关闭标签';
+      close.setAttribute('aria-label', '关闭 ' + tab.file.name);
+      close.textContent = '×';
+      close.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closePreviewTab(tab.id, true);
+      });
+      btn.append(close);
+      btn.addEventListener('click', () => activateTab(tab.id));
+      box.append(btn);
     });
   }
 
-  async function closePreview(notifyMain) {
-    $('preview-pane').hidden = true;
-    $('list-pane').hidden = false;
-    $('preview-body').innerHTML = '';
+  function activateTab(id) {
+    state.activeTab = id;
+    const filesActive = id === 'files';
+    $('list-pane').hidden = !filesActive;
+    state.previewTabs.forEach((tab) => {
+      const pane = document.getElementById('pane-' + tab.id);
+      if (pane) pane.hidden = tab.id !== id;
+    });
+    const current = previewTab(id);
+    state.previewFile = current ? current.file : null;
+    renderTabs();
+  }
+
+  function destroyTabResources(tab) {
+    if (!tab) return;
+    if (tab.viewer && typeof tab.viewer.destroy === 'function') {
+      try { tab.viewer.destroy(); } catch {}
+    }
+    tab.viewer = null;
+    tab.pdfDoc = null;
+    tab.preview = null;
+  }
+
+  async function closePreviewTab(id, notifyMain) {
+    const index = state.previewTabs.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    const tab = state.previewTabs[index];
+    destroyTabResources(tab);
+    const pane = document.getElementById('pane-' + id);
+    if (pane) pane.remove();
+    state.previewTabs.splice(index, 1);
+    if (state.activeTab === id) {
+      const next = state.previewTabs[index] || state.previewTabs[index - 1];
+      activateTab(next ? next.id : 'files');
+    } else {
+      renderTabs();
+    }
+    if (notifyMain && !state.previewTabs.length) await api.closePreview();
+  }
+
+  async function closeAllPreviews(notifyMain) {
+    const ids = state.previewTabs.map((tab) => tab.id);
+    for (const id of ids) await closePreviewTab(id, false);
     state.previewFile = null;
-    state.pdfDoc = null;
-    hidePreviewTools();
+    activateTab('files');
     if (notifyMain) await api.closePreview();
   }
 
+  function base64ToBytes(dataBase64) {
+    const raw = atob(dataBase64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  }
+
+  function ensurePreviewPane(tab) {
+    let pane = document.getElementById('pane-' + tab.id);
+    if (pane) return pane;
+    pane = document.createElement('div');
+    pane.className = 'preview-pane';
+    pane.id = 'pane-' + tab.id;
+    pane.hidden = true;
+    pane.innerHTML = `
+      <div class="preview-bar">
+        <strong class="preview-title"></strong>
+        <div class="preview-tools">
+          <button type="button" class="btn-zoom-out" hidden>缩小</button>
+          <button type="button" class="btn-zoom-in" hidden>放大</button>
+          <button type="button" class="btn-prev-page" hidden>上一页</button>
+          <span class="page-label" hidden></span>
+          <button type="button" class="btn-next-page" hidden>下一页</button>
+          <button type="button" class="primary btn-preview-download">下载</button>
+        </div>
+      </div>
+      <div class="preview-body"></div>`;
+    pane.querySelector('.preview-title').textContent = tab.file.name;
+    pane.querySelector('.btn-preview-download').addEventListener('click', () => downloadSelected([tab.file.id]));
+    pane.querySelector('.btn-zoom-in').addEventListener('click', () => {
+      tab.zoom = Math.min(4, (tab.zoom || 1) + 0.2);
+      const img = pane.querySelector('.preview-image');
+      if (img) img.style.width = (tab.zoom * 100) + '%';
+    });
+    pane.querySelector('.btn-zoom-out').addEventListener('click', () => {
+      tab.zoom = Math.max(0.2, (tab.zoom || 1) - 0.2);
+      const img = pane.querySelector('.preview-image');
+      if (img) img.style.width = (tab.zoom * 100) + '%';
+    });
+    pane.querySelector('.btn-prev-page').addEventListener('click', async () => {
+      if (tab.pdfPage > 1) {
+        tab.pdfPage -= 1;
+        await drawPdfPage(tab);
+      }
+    });
+    pane.querySelector('.btn-next-page').addEventListener('click', async () => {
+      if (tab.pdfDoc && tab.pdfPage < tab.pdfDoc.numPages) {
+        tab.pdfPage += 1;
+        await drawPdfPage(tab);
+      }
+    });
+    $('preview-stack').append(pane);
+    return pane;
+  }
+
+  async function renderOffice(tab, pane, preview) {
+    const body = pane.querySelector('.preview-body');
+    body.classList.add('office');
+    body.innerHTML = '';
+    const host = document.createElement('div');
+    host.className = 'office-host';
+    body.append(host);
+    if (!window.YunShenOfficeViewer || !window.YunShenOfficeViewer.mountViewer) {
+      throw new Error('表格或演示预览组件未能加载。');
+    }
+    const bytes = base64ToBytes(preview.dataBase64);
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('预览超时，可下载后打开。'));
+        }
+      }, 15000);
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (err) reject(err);
+        else resolve();
+      };
+      tab.viewer = window.YunShenOfficeViewer.mountViewer(host, {
+        buffer: bytes.buffer,
+        filename: preview.filename || tab.file.name,
+        options: {
+          renderers: window.YunShenOfficeViewer.renderers,
+          rendererMode: 'replace',
+          locale: 'zh-CN',
+          toolbar: false,
+          spreadsheet: { worker: false },
+          presentation: {
+            workerUrl: new URL('./vendor/file-viewer/vendor/pptx/pptx.worker.js', location.href).href,
+            pptModuleUrl: new URL('./vendor/file-viewer/vendor/ppt/dist/pptjs.mjs', location.href).href,
+            pptWorkerUrl: new URL('./vendor/file-viewer/vendor/ppt/dist/pptjs.worker.js', location.href).href,
+            pptWorker: false
+          }
+        },
+        onStateChange(viewState) {
+          if (viewState && viewState.error) finish(viewState.error);
+          else if (viewState && viewState.ready) finish();
+        }
+      });
+    });
+  }
+
+  async function renderPreview(tab, preview) {
+    const pane = ensurePreviewPane(tab);
+    const body = pane.querySelector('.preview-body');
+    body.classList.remove('office');
+    body.innerHTML = '';
+    if (preview.kind === 'image') {
+      pane.querySelector('.btn-zoom-in').hidden = false;
+      pane.querySelector('.btn-zoom-out').hidden = false;
+      tab.zoom = 1;
+      const img = document.createElement('img');
+      img.src = `data:${preview.mime};base64,${preview.dataBase64}`;
+      img.alt = tab.file.name;
+      img.className = 'preview-image';
+      body.append(img);
+    } else if (preview.kind === 'text') {
+      const pre = document.createElement('pre');
+      pre.textContent = preview.text;
+      body.append(pre);
+    } else if (preview.kind === 'word') {
+      const view = document.createElement('div');
+      view.className = 'word-view';
+      view.innerHTML = preview.html;
+      body.append(view);
+    } else if (preview.kind === 'pdf') {
+      await renderPdf(tab, preview.dataBase64);
+    } else if (preview.kind === 'spreadsheet' || preview.kind === 'presentation') {
+      await renderOffice(tab, pane, preview);
+    }
+  }
+
   async function openPreview(file) {
+    const existing = previewTab(file.id);
+    if (existing) {
+      activateTab(file.id);
+      return;
+    }
     setBusy(true, '正在解密并打开预览…');
     try {
       const res = await api.preview(file.id);
@@ -575,60 +784,46 @@
         });
         return;
       }
-      state.previewFile = file;
-      $('list-pane').hidden = true;
-      $('preview-pane').hidden = false;
-      $('preview-title').textContent = file.name;
-      hidePreviewTools();
-      const body = $('preview-body');
-      body.innerHTML = '';
-      if (preview.kind === 'image') {
-        $('btn-zoom-in').hidden = false;
-        $('btn-zoom-out').hidden = false;
-        state.zoom = 1;
-        const img = document.createElement('img');
-        img.src = `data:${preview.mime};base64,${preview.dataBase64}`;
-        img.alt = file.name;
-        img.id = 'preview-image';
-        body.append(img);
-      } else if (preview.kind === 'text') {
-        const pre = document.createElement('pre');
-        pre.textContent = preview.text;
-        body.append(pre);
-      } else if (preview.kind === 'word') {
-        const view = document.createElement('div');
-        view.className = 'word-view';
-        view.innerHTML = preview.html;
-        body.append(view);
-      } else if (preview.kind === 'pdf') {
-        await renderPdf(preview.dataBase64);
+      const tab = { id: file.id, file, preview, zoom: 1, pdfDoc: null, pdfPage: 1, viewer: null };
+      state.previewTabs.push(tab);
+      try {
+        await renderPreview(tab, preview);
+        activateTab(tab.id);
+      } catch (err) {
+        await closePreviewTab(tab.id, true);
+        openModal({
+          title: '无法预览',
+          bodyHtml: `<p>${escapeHtml((err && err.message) || '无法预览该文件。')}</p><p>仍可尝试下载后用其他程序打开。</p>`,
+          okText: '下载',
+          onOk: async () => { await downloadSelected([file.id]); }
+        });
       }
     } finally {
       setBusy(false);
     }
   }
 
-  async function renderPdf(dataBase64) {
+  async function renderPdf(tab, dataBase64) {
     if (!window.pdfjsLib) {
       toast('PDF 预览组件未能加载。');
       return;
     }
     pdfjsLib.GlobalWorkerOptions.workerSrc = '../../node_modules/pdfjs-dist/build/pdf.worker.min.js';
-    const raw = atob(dataBase64);
-    const bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
-    const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
-    state.pdfDoc = doc;
-    state.pdfPage = 1;
-    $('btn-prev-page').hidden = false;
-    $('btn-next-page').hidden = false;
-    $('page-label').hidden = false;
-    await drawPdfPage();
+    const doc = await pdfjsLib.getDocument({ data: base64ToBytes(dataBase64) }).promise;
+    tab.pdfDoc = doc;
+    tab.pdfPage = 1;
+    const pane = ensurePreviewPane(tab);
+    pane.querySelector('.btn-prev-page').hidden = false;
+    pane.querySelector('.btn-next-page').hidden = false;
+    pane.querySelector('.page-label').hidden = false;
+    await drawPdfPage(tab);
   }
 
-  async function drawPdfPage() {
-    if (!state.pdfDoc) return;
-    const page = await state.pdfDoc.getPage(state.pdfPage);
+  async function drawPdfPage(tab) {
+    if (!tab || !tab.pdfDoc) return;
+    const pane = document.getElementById('pane-' + tab.id);
+    if (!pane) return;
+    const page = await tab.pdfDoc.getPage(tab.pdfPage);
     const viewport = page.getViewport({ scale: 1.25 });
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -638,9 +833,99 @@
     const wrap = document.createElement('div');
     wrap.className = 'pdf-page';
     wrap.append(canvas);
-    $('preview-body').innerHTML = '';
-    $('preview-body').append(wrap);
-    $('page-label').textContent = `${state.pdfPage} / ${state.pdfDoc.numPages}`;
+    const body = pane.querySelector('.preview-body');
+    body.innerHTML = '';
+    body.append(wrap);
+    pane.querySelector('.page-label').textContent = `${tab.pdfPage} / ${tab.pdfDoc.numPages}`;
+  }
+
+  async function refreshUsage() {
+    const res = await api.usage();
+    if (!res.ok || !res.usage) return;
+    $('usage-program').textContent = formatSize(res.usage.programBytes || 0);
+    $('usage-vault').textContent = formatSize(res.usage.vaultBytes || 0);
+  }
+
+  function closeTitleMenus() {
+    document.querySelectorAll('.title-dropdown').forEach((menu) => { menu.hidden = true; });
+    document.querySelectorAll('.title-menu-btn').forEach((btn) => btn.classList.remove('open'));
+  }
+
+  function setMaximizedButton(maximized) {
+    const btn = $('btn-win-max');
+    btn.classList.toggle('restored', !!maximized);
+    btn.title = maximized ? '还原' : '最大化';
+    btn.setAttribute('aria-label', maximized ? '还原' : '最大化');
+  }
+
+  async function exportBackup() {
+    if (!state.unlocked) return toast('请先解锁后再导出备份。');
+    setBusy(true, '正在导出加密备份…');
+    try {
+      const res = await api.exportBackup();
+      if (res.canceled) return;
+      if (!res.ok) return toast(res.message || '导出备份失败。');
+      openModal({
+        title: '备份已导出',
+        bodyHtml: `<p>${escapeHtml(res.notice || '备份仍是加密数据。')}</p><p>备份文件可以拷到另一台电脑。还原时需要原密码，忘记密码不能靠备份找回文件。</p>`,
+        hideCancel: true,
+        onOk: () => true
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function askPassword(title) {
+    return new Promise((resolve) => {
+      openModal({
+        title,
+        bodyHtml: '<label>原仓库密码</label><input id="restore-password" type="password" autocomplete="current-password" /><p class="hint">忘记密码无法靠备份还原出文件内容。</p>',
+        okText: '还原',
+        onOk: () => {
+          resolve($('restore-password').value);
+        }
+      });
+      $('modal-cancel').onclick = () => { $('modal').hidden = true; resolve(null); };
+    });
+  }
+
+  async function restoreBackupFlow() {
+    const picked = await api.pickBackup();
+    if (!picked || picked.canceled) return;
+    if (!picked.ok) return toast(picked.message || '无法选择备份。');
+    if (picked.initialized) {
+      const confirmed = await new Promise((resolve) => {
+        openModal({
+          title: '确认替换当前仓库',
+          bodyHtml: '<p>还原会替换当前正在使用的仓库。当前仓库中的文件和分类将被备份内容取代，且不能从本机找回。</p><p>请确认已经导出需要保留的备份。</p>',
+          okText: '确认替换',
+          onOk: () => { resolve(true); }
+        });
+        $('modal-cancel').onclick = () => { $('modal').hidden = true; resolve(false); };
+      });
+      if (!confirmed) return;
+    }
+    const password = await askPassword('输入原仓库密码');
+    if (password == null) return;
+    setBusy(true, '正在还原备份…');
+    try {
+      const res = await api.restoreBackup({
+        path: picked.path,
+        password,
+        confirmed: !!picked.initialized
+      });
+      if (!res.ok) {
+        toast(res.message || '还原失败。');
+        return;
+      }
+      await closeAllPreviews(false);
+      const status = await api.status();
+      showAuth(status.initialized);
+      toast(res.notice || '仓库已还原，请使用原密码解锁。');
+    } finally {
+      setBusy(false);
+    }
   }
 
   function changePassword() {
@@ -666,14 +951,16 @@
   }
 
   function showHelp() {
-    const limits = state.limits || { imageMb: 80, pdfMb: 40, textMb: 8, wordMb: 30 };
+    const limits = state.limits || { imageMb: 80, pdfMb: 40, textMb: 8, wordMb: 30, sheetMb: 30, slideMb: 40 };
     openModal({
       title: '使用说明',
       bodyHtml: `
-        <p>忘记密码无法找回。云深不保存密码，也不提供重置后查看旧文件的途径。</p>
-        <p>下载到本地的文件是明文，不再受云深密码保护。</p>
+        <p>忘记密码无法找回。四库不保存密码，也不提供重置后查看旧文件的途径。</p>
+        <p>下载到本地的文件是明文，不再受四库密码保护。</p>
+        <p>导出的备份仍是加密数据，拷到另一台电脑后需要原密码才能还原。忘记密码时，备份也不能还原出明文。</p>
         <p>搜索只匹配文件名和分类名，不搜索正文。</p>
-        <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB。超出后请下载打开。</p>
+        <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB，表格 ${limits.sheetMb} MB，演示 ${limits.slideMb} MB。超出后请下载打开。</p>
+        <p>程序占用和仓库占用分开计算。仓库占用只统计加密后的仓库数据。</p>
         <p>首版不支持文件夹上传，也没有回收站。</p>`,
       hideCancel: true,
       onOk: () => true
@@ -689,11 +976,44 @@
     $('btn-upload').addEventListener('click', uploadPicked);
     $('btn-empty-upload').addEventListener('click', uploadPicked);
     $('btn-download').addEventListener('click', () => downloadSelected());
-    $('btn-preview-download').addEventListener('click', () => {
-      if (state.previewFile) downloadSelected([state.previewFile.id]);
-    });
     $('btn-delete').addEventListener('click', deleteSelected);
     $('btn-move').addEventListener('click', moveSelected);
+    $('btn-restore-auth').addEventListener('click', restoreBackupFlow);
+    $('tab-files').addEventListener('click', () => activateTab('files'));
+    $('btn-win-min').addEventListener('click', () => api.windowMinimize());
+    $('btn-win-max').addEventListener('click', async () => {
+      const res = await api.windowToggleMaximize();
+      setMaximizedButton(res && res.maximized);
+    });
+    $('btn-win-close').addEventListener('click', () => api.windowClose());
+    $('titlebar-drag').addEventListener('dblclick', async () => {
+      const res = await api.windowToggleMaximize();
+      setMaximizedButton(res && res.maximized);
+    });
+    document.querySelectorAll('.title-menu-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const menu = $(btn.dataset.menu);
+        const open = menu.hidden;
+        closeTitleMenus();
+        menu.hidden = !open;
+        btn.classList.toggle('open', open);
+      });
+    });
+    $('menu-upload').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) uploadPicked(); });
+    $('menu-download').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) downloadSelected(); });
+    $('menu-export').addEventListener('click', () => { closeTitleMenus(); exportBackup(); });
+    $('menu-restore').addEventListener('click', () => { closeTitleMenus(); restoreBackupFlow(); });
+    $('menu-lock').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) doLock(); });
+    $('menu-quit').addEventListener('click', () => { closeTitleMenus(); api.windowClose(); });
+    $('menu-delete').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) deleteSelected(); });
+    $('menu-move').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) moveSelected(); });
+    $('menu-password').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) changePassword(); });
+    $('menu-all-files').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) { selectCategory('all'); activateTab('files'); } });
+    $('menu-usage').addEventListener('click', () => { closeTitleMenus(); if (state.unlocked) refreshUsage(); });
+    $('menu-help-doc').addEventListener('click', () => { closeTitleMenus(); showHelp(); });
+    api.windowIsMaximized().then((res) => setMaximizedButton(res && res.maximized));
+    api.onWindowState((payload) => setMaximizedButton(payload && payload.maximized));
     $('btn-new-cat').addEventListener('click', async () => {
       const name = await promptText('新建分类', '');
       if (name == null) return;
@@ -703,7 +1023,6 @@
     });
     $('nav-all').addEventListener('click', () => selectCategory('all'));
     $('nav-uncat').addEventListener('click', () => selectCategory('uncategorized'));
-    $('btn-back').addEventListener('click', () => closePreview(true));
     $('btn-more').addEventListener('click', () => { $('more-menu').hidden = !$('more-menu').hidden; });
     $('btn-change-pw').addEventListener('click', () => { $('more-menu').hidden = true; changePassword(); });
     $('btn-help').addEventListener('click', () => { $('more-menu').hidden = true; showHelp(); });
@@ -737,26 +1056,6 @@
         renderList();
       });
     });
-    $('btn-zoom-in').addEventListener('click', () => {
-      state.zoom = Math.min(4, state.zoom + 0.2);
-      const img = $('preview-image');
-      if (img) img.style.width = (state.zoom * 100) + '%';
-    });
-    $('btn-zoom-out').addEventListener('click', () => {
-      state.zoom = Math.max(0.2, state.zoom - 0.2);
-      const img = $('preview-image');
-      if (img) img.style.width = (state.zoom * 100) + '%';
-    });
-    $('btn-prev-page').addEventListener('click', async () => {
-      if (state.pdfPage > 1) { state.pdfPage -= 1; await drawPdfPage(); }
-    });
-    $('btn-next-page').addEventListener('click', async () => {
-      if (state.pdfDoc && state.pdfPage < state.pdfDoc.numPages) {
-        state.pdfPage += 1;
-        await drawPdfPage();
-      }
-    });
-
     ['dragenter', 'dragover'].forEach((ev) => {
       window.addEventListener(ev, (e) => {
         e.preventDefault();
@@ -785,7 +1084,7 @@
       else setBusy(true, payload.text || '正在处理…');
     });
     api.onAutoLock(() => {
-      closePreview(false);
+      closeAllPreviews(false);
       api.status().then((status) => showAuth(status.initialized));
       toast('长时间无操作，已自动锁定。');
     });
@@ -793,6 +1092,7 @@
       if (!$('btn-more').contains(e.target) && !$('more-menu').contains(e.target)) {
         $('more-menu').hidden = true;
       }
+      if (!e.target.closest('.title-menu')) closeTitleMenus();
     });
   }
 

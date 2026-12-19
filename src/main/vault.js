@@ -423,7 +423,7 @@ function mapWriteError(err) {
     return e;
   }
   if (isPermissionError(err)) {
-    const e = new Error('仓库目录不可写，请将云深放到有写入权限的位置。');
+    const e = new Error('仓库目录不可写，请将四库放到有写入权限的位置。');
     e.code = 'EACCES';
     return e;
   }

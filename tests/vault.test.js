@@ -223,7 +223,13 @@ describe('preview helpers', () => {
     assert.equal(previewKind('.txt'), 'text');
     assert.equal(previewKind('.docx'), 'word');
     assert.equal(previewKind('.doc'), 'word');
-    assert.equal(previewKind('.xlsx'), 'unsupported');
+    assert.equal(previewKind('.xlsx'), 'spreadsheet');
+    assert.equal(previewKind('.xls'), 'spreadsheet');
+    assert.equal(previewKind('.pptx'), 'presentation');
+    assert.equal(previewKind('.ppt'), 'presentation');
+    assert.equal(previewKind('.sql'), 'text');
+    assert.equal(previewKind('.js'), 'text');
+    assert.equal(previewKind('.java'), 'text');
   });
 
   it('decodes utf8 and gb18030 Chinese text', () => {

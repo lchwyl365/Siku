@@ -1,11 +1,12 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { getPortableRoot } = require('./paths');
+const { getPortableRoot, getProgramRoot } = require('./paths');
 const { zero } = require('./crypto');
 const vault = require('./vault');
 const { buildPreview, limitsSummary } = require('./preview');
 const { exists } = require('./fsutil');
+const backup = require('./backup');
 
 const ROOT = getPortableRoot();
 
@@ -39,8 +40,9 @@ function requireUnlocked() {
 
 function publicError(err) {
   const message = (err && err.message) || '操作失败。';
-  if (/password|密码|密钥/i.test(message) && err && err.code === 'BAD_PASSWORD') {
-    return { ok: false, code: 'BAD_PASSWORD', message: '密码错误，无法解锁。' };
+  if (err && err.code === 'BAD_PASSWORD') {
+    const text = message && message !== 'BAD_PASSWORD' ? message : '密码错误，无法解锁。';
+    return { ok: false, code: 'BAD_PASSWORD', message: text };
   }
   return {
     ok: false,
@@ -84,9 +86,11 @@ function createWindow() {
     height: 800,
     minWidth: 1100,
     minHeight: 680,
-    title: '云深',
+    title: '四库',
     backgroundColor: '#f4f6f8',
     autoHideMenuBar: true,
+    frame: false,
+    titleBarStyle: 'hidden',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -104,6 +108,12 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('file://')) event.preventDefault();
   });
+
+  const syncWindowState = () => {
+    send('window:state', { maximized: !!(mainWindow && mainWindow.isMaximized()) });
+  };
+  mainWindow.on('maximize', syncWindowState);
+  mainWindow.on('unmaximize', syncWindowState);
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -193,6 +203,25 @@ async function handleUploadPaths(paths, categoryId, decisions) {
 }
 
 function registerIpc() {
+  ipcMain.handle('window:minimize', async () => {
+    if (mainWindow) mainWindow.minimize();
+    return { ok: true };
+  });
+  ipcMain.handle('window:toggleMaximize', async () => {
+    if (!mainWindow) return { ok: false, maximized: false };
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+    return { ok: true, maximized: mainWindow.isMaximized() };
+  });
+  ipcMain.handle('window:close', async () => {
+    if (mainWindow) mainWindow.close();
+    return { ok: true };
+  });
+  ipcMain.handle('window:isMaximized', async () => ({
+    ok: true,
+    maximized: !!(mainWindow && mainWindow.isMaximized())
+  }));
+
   ipcMain.handle('vault:status', async () => {
     vault.prepareTemp(ROOT);
     return {
@@ -464,6 +493,92 @@ function registerIpc() {
     }
   });
 
+  ipcMain.handle('vault:usage', async () => {
+    try {
+      return { ok: true, usage: backup.measureUsage(ROOT, getProgramRoot()) };
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('vault:exportBackup', async () => {
+    try {
+      requireUnlocked();
+      if (session.index) vault.saveIndex(ROOT, session.masterKey, session.index);
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: '导出加密备份',
+        defaultPath: '四库备份.ysbak',
+        filters: [{ name: '四库备份', extensions: ['ysbak'] }]
+      });
+      if (picked.canceled || !picked.filePath) return { ok: true, canceled: true };
+      markBusy(1);
+      try {
+        const result = backup.exportBackup(ROOT, picked.filePath);
+        return {
+          ok: true,
+          path: result.path,
+          notice: '备份仍是加密数据，不含明文文件和明文索引。请连同原密码一起保管。忘记密码时，备份也不能还原出明文。'
+        };
+      } finally {
+        markBusy(-1);
+      }
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('vault:pickBackup', async () => {
+    try {
+      const picked = await dialog.showOpenDialog(mainWindow, {
+        title: '选择四库备份',
+        properties: ['openFile'],
+        filters: [{ name: '四库备份', extensions: ['ysbak'] }]
+      });
+      if (picked.canceled || !picked.filePaths[0]) return { ok: true, canceled: true };
+      return {
+        ok: true,
+        path: picked.filePaths[0],
+        initialized: vault.isInitialized(ROOT)
+      };
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('vault:restoreBackup', async (_e, payload) => {
+    try {
+      const backupPath = payload && payload.path;
+      const password = payload && payload.password;
+      const confirmed = !!(payload && payload.confirmed);
+      if (!backupPath) return { ok: false, message: '请先选择备份文件。' };
+      if (vault.isInitialized(ROOT) && !confirmed) {
+        return {
+          ok: false,
+          code: 'NEED_CONFIRM',
+          needConfirm: true,
+          message: '还原会替换当前正在使用的仓库。当前仓库中的文件和分类将被备份内容取代，且不能从本机找回。'
+        };
+      }
+      if (!password) {
+        return { ok: false, code: 'NEED_PASSWORD', needPassword: true, message: '请输入原仓库密码。' };
+      }
+      markBusy(1);
+      try {
+        backup.restoreBackup(ROOT, backupPath, password, { replace: confirmed || !vault.isInitialized(ROOT) });
+        if (session) clearSession();
+        return {
+          ok: true,
+          initialized: true,
+          notice: '仓库已从备份还原。请使用原密码解锁。忘记密码仍然无法打开文件。'
+        };
+      } finally {
+        markBusy(-1);
+      }
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
   ipcMain.on('session:activity', () => {
     lastActivity = Date.now();
   });
@@ -528,7 +643,7 @@ async function finishDownload(decisions) {
     ok: true,
     destDir: job.destDir,
     results,
-    notice: '下载结果是普通明文文件，不再受云深密码保护，请自行保管。'
+    notice: '下载结果是普通明文文件，不再受四库密码保护，请自行保管。'
   };
 }
 

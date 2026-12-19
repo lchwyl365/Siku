@@ -3,7 +3,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { makeDocx, makePdf, png1x1 } = require('./helpers');
+const iconv = require('iconv-lite');
+const { makeDocx, makePdf, makeXlsx, makePptx, png1x1 } = require('./helpers');
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'yunshen-ui-'));
 const SRC = fs.mkdtempSync(path.join(os.tmpdir(), 'yunshen-ui-src-'));
@@ -97,7 +98,13 @@ async function main() {
   fs.writeFileSync(path.join(SRC, '文档.docx'), makeDocx('合同正文可以阅读'));
   fs.writeFileSync(path.join(SRC, '资料.pdf'), makePdf('YunShen'));
   fs.copyFileSync(path.join(__dirname, 'fixtures', 'sample.doc'), path.join(SRC, '旧文档.doc'));
-  fs.writeFileSync(path.join(SRC, '表格.xlsx'), 'not-a-real-xlsx');
+  fs.writeFileSync(path.join(SRC, '表格.xlsx'), makeXlsx('云深库存表'));
+  fs.copyFileSync(path.join(__dirname, 'fixtures', 'sample.xls'), path.join(SRC, '旧表格.xls'));
+  fs.writeFileSync(path.join(SRC, '幻灯片.pptx'), makePptx('云深幻灯片正文'));
+  fs.copyFileSync(path.join(__dirname, 'fixtures', 'sample.ppt'), path.join(SRC, '旧幻灯片.ppt'));
+  fs.writeFileSync(path.join(SRC, '查询.sql'), iconv.encode('select 云深文本;', 'gb18030'));
+  fs.writeFileSync(path.join(SRC, '脚本.js'), 'const 名称 = "云深脚本";\n');
+  fs.writeFileSync(path.join(SRC, 'Main.java'), 'class Main { String s = "云深程序"; }\n');
 
   const child = spawn(require('electron'), ['.', `--remote-debugging-port=${PORT}`], {
     cwd: path.join(__dirname, '..'),
@@ -126,7 +133,13 @@ async function main() {
       path.join(SRC, '文档.docx'),
       path.join(SRC, '资料.pdf'),
       path.join(SRC, '旧文档.doc'),
-      path.join(SRC, '表格.xlsx')
+      path.join(SRC, '表格.xlsx'),
+      path.join(SRC, '旧表格.xls'),
+      path.join(SRC, '幻灯片.pptx'),
+      path.join(SRC, '旧幻灯片.ppt'),
+      path.join(SRC, '查询.sql'),
+      path.join(SRC, '脚本.js'),
+      path.join(SRC, 'Main.java')
     ])}, 'uncategorized', {})`);
     if (!upload.ok) throw new Error('upload failed');
     await cdp.send('Page.reload', { ignoreCache: true });
@@ -143,58 +156,190 @@ async function main() {
       })()`);
     }
 
+    const chrome = await cdp.evaluate(`({
+      menus: document.getElementById('titlebar-menus').innerText,
+      min: !!document.getElementById('btn-win-min'),
+      max: !!document.getElementById('btn-win-max'),
+      close: !!document.getElementById('btn-win-close'),
+      filesTab: document.getElementById('tab-files').innerText,
+      usage: document.getElementById('usage-box').innerText,
+      subtitleOk: true
+    })`);
+    if (!/文件/.test(chrome.menus) || !/帮助/.test(chrome.menus)) throw new Error('title menus missing');
+    if (!chrome.min || !chrome.max || !chrome.close) throw new Error('window buttons missing');
+    if (!chrome.filesTab.includes('全部文件')) throw new Error('files tab missing');
+    const brand = await cdp.evaluate(`({
+      title: document.title,
+      side: document.querySelector('.side-brand') && document.querySelector('.side-brand').textContent,
+      mark: document.querySelector('.brand-mark') && document.querySelector('.brand-mark').textContent,
+      sub: document.querySelector('.brand-sub') && document.querySelector('.brand-sub').textContent
+    })`);
+    if (brand.title !== '四库' || brand.side !== '四库' || brand.mark !== '四库' || brand.sub !== '经史子集，汇于一库') {
+      throw new Error('product name not updated: ' + JSON.stringify(brand));
+    }
+    if (!/程序/.test(chrome.usage) || !/仓库/.test(chrome.usage)) throw new Error('usage labels missing: ' + chrome.usage);
+    if (/程序\s+0 B/.test(chrome.usage) || /程序\s+计算中/.test(chrome.usage)) throw new Error('program usage missing: ' + chrome.usage);
+    await cdp.shot('14-window-tabs.png');
+
+    async function visiblePreviewText() {
+      return cdp.evaluate(`(() => {
+        const pane = [...document.querySelectorAll('.preview-pane')].find((el) => !el.hidden);
+        return pane ? pane.innerText : '';
+      })()`);
+    }
+    async function backToFiles() {
+      await cdp.evaluate('document.getElementById("tab-files").click()');
+      await sleep(250);
+    }
+    async function officeShadowText() {
+      return cdp.evaluate(`(() => {
+        const pane = [...document.querySelectorAll('.preview-pane')].find((el) => !el.hidden);
+        const host = pane && pane.querySelector('.office-host');
+        let text = (pane && pane.innerText) || '';
+        const walk = (root) => {
+          if (!root) return;
+          root.querySelectorAll('*').forEach((el) => {
+            if (el.shadowRoot) {
+              text += '\\n' + (el.shadowRoot.textContent || '');
+              walk(el.shadowRoot);
+            }
+          });
+        };
+        if (host && host.shadowRoot) text += host.shadowRoot.textContent || '';
+        walk(host || pane);
+        return text;
+      })()`);
+    }
+    async function waitOfficeText(needles, timeoutMs) {
+      const start = Date.now();
+      let text = '';
+      while (Date.now() - start < timeoutMs) {
+        text = await officeShadowText();
+        if (needles.some((needle) => text.includes(needle))) return text;
+        await sleep(400);
+      }
+      return text;
+    }
+
     await openNamed('说明.txt');
-    const textPreview = await cdp.evaluate('document.getElementById("preview-body").innerText');
+    const textPreview = await visiblePreviewText();
     if (!textPreview.includes('云深中文预览测试')) throw new Error('text ui preview failed: ' + textPreview);
+    const filesStillThere = await cdp.evaluate('document.getElementById("tab-files").innerText + document.getElementById("preview-tabs").innerText');
+    if (!filesStillThere.includes('全部文件') || !filesStillThere.includes('说明.txt')) {
+      throw new Error('preview did not open as a separate tab: ' + filesStillThere);
+    }
     await cdp.shot('04-preview-text.png');
-    await cdp.evaluate('document.getElementById("btn-back").click()');
-    await sleep(300);
+    await backToFiles();
+    const listVisible = await cdp.evaluate('!document.getElementById("list-pane").hidden && document.getElementById("file-body").innerText.includes("说明.txt")');
+    if (!listVisible) throw new Error('files tab did not return to the list');
 
     await openNamed('照片.png');
-    const imgOk = await cdp.evaluate('!!document.getElementById("preview-image")');
+    const imgOk = await cdp.evaluate('!!document.querySelector(".preview-pane:not([hidden]) .preview-image")');
     if (!imgOk) throw new Error('image ui preview failed');
     await cdp.shot('05-preview-image.png');
-    await cdp.evaluate('document.getElementById("btn-back").click()');
-    await sleep(300);
+    await backToFiles();
 
     await openNamed('资料.pdf');
     await sleep(800);
-    const pdfOk = await cdp.evaluate('!!document.querySelector(".pdf-page canvas")');
+    const pdfOk = await cdp.evaluate('!!document.querySelector(".preview-pane:not([hidden]) .pdf-page canvas")');
     if (!pdfOk) {
-      const body = await cdp.evaluate('document.getElementById("preview-body").innerText + document.getElementById("toast").innerText');
+      const body = await visiblePreviewText();
       throw new Error('pdf ui preview failed: ' + body);
     }
-    const pageLabel = await cdp.evaluate('document.getElementById("page-label").textContent');
+    const pageLabel = await cdp.evaluate('document.querySelector(".preview-pane:not([hidden]) .page-label").textContent');
     if (!/1\s*\/\s*2/.test(pageLabel)) throw new Error('pdf page label: ' + pageLabel);
-    await cdp.evaluate('document.getElementById("btn-next-page").click()');
+    await cdp.evaluate('document.querySelector(".preview-pane:not([hidden]) .btn-next-page").click()');
     await sleep(500);
-    const page2 = await cdp.evaluate('document.getElementById("page-label").textContent');
+    const page2 = await cdp.evaluate('document.querySelector(".preview-pane:not([hidden]) .page-label").textContent');
     if (!/2\s*\/\s*2/.test(page2)) throw new Error('pdf page 2 failed: ' + page2);
     await cdp.shot('06-preview-pdf.png');
-    await cdp.evaluate('document.getElementById("btn-back").click()');
-    await sleep(300);
+    await backToFiles();
 
     await openNamed('文档.docx');
-    const docxText = await cdp.evaluate('document.getElementById("preview-body").innerText');
+    const docxText = await visiblePreviewText();
     if (!docxText.includes('合同正文可以阅读')) throw new Error('docx ui preview failed: ' + docxText);
     await cdp.shot('07-preview-docx.png');
-    await cdp.evaluate('document.getElementById("btn-back").click()');
-    await sleep(300);
+    await backToFiles();
 
     await openNamed('旧文档.doc');
-    const docText = await cdp.evaluate('document.getElementById("preview-body").innerText');
+    const docText = await visiblePreviewText();
     if (!docText.includes('My name is Ryan')) throw new Error('doc ui preview failed: ' + docText);
     await cdp.shot('08-preview-doc.png');
-    await cdp.evaluate('document.getElementById("btn-back").click()');
-    await sleep(300);
+    await backToFiles();
+
+    for (const name of ['查询.sql', '脚本.js', 'Main.java']) {
+      await openNamed(name);
+      const text = await visiblePreviewText();
+      if (!text.includes('云深')) throw new Error(name + ' text preview failed: ' + text);
+      await backToFiles();
+    }
+    await openNamed('查询.sql');
+    await cdp.shot('15-preview-sql.png');
+    await backToFiles();
 
     await openNamed('表格.xlsx');
-    await sleep(300);
-    const modal = await cdp.evaluate('document.getElementById("modal-body").innerText');
-    if (!/暂不支持预览/.test(modal) && !/下载/.test(modal)) {
-      throw new Error('unsupported preview prompt missing: ' + modal);
+    await sleep(1200);
+    const xlsxFail = await cdp.evaluate('document.body.innerText.includes("预览失败") || document.body.innerText.includes("无法预览")');
+    const xlsxHost = await cdp.evaluate('!!document.querySelector(".preview-pane:not([hidden]) .office-host")');
+    if (xlsxFail || !xlsxHost) throw new Error('xlsx preview failed');
+    await cdp.shot('16-preview-xlsx.png');
+    await backToFiles();
+
+    await openNamed('旧表格.xls');
+    await sleep(1200);
+    const xlsHost = await cdp.evaluate('!!document.querySelector(".preview-pane:not([hidden]) .office-host") && !document.body.innerText.includes("预览失败")');
+    if (!xlsHost) throw new Error('xls preview failed');
+    await cdp.shot('17-preview-xls.png');
+    await backToFiles();
+
+    await openNamed('幻灯片.pptx');
+    const pptxText = await waitOfficeText(['云深幻灯片正文'], 12000);
+    await cdp.shot('18-preview-pptx.png');
+    if (!pptxText.includes('云深幻灯片正文')) throw new Error('pptx preview failed: ' + pptxText.slice(-200));
+    await backToFiles();
+
+    await openNamed('旧幻灯片.ppt');
+    const pptCanvas = await (async () => {
+      const start = Date.now();
+      let state = { canvases: 0, ink: 0 };
+      while (Date.now() - start < 12000) {
+        state = await cdp.evaluate(`(() => {
+          const pane = [...document.querySelectorAll('.preview-pane')].find((el) => !el.hidden);
+          const host = pane && pane.querySelector('.office-host');
+          const canvases = [];
+          const walk = (root) => {
+            if (!root) return;
+            root.querySelectorAll('canvas').forEach((canvas) => canvases.push(canvas));
+            root.querySelectorAll('*').forEach((el) => { if (el.shadowRoot) walk(el.shadowRoot); });
+          };
+          if (host) walk(host.shadowRoot || host);
+          let ink = 0;
+          canvases.forEach((canvas) => {
+            if (!canvas.width || !canvas.height) return;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+            const data = ctx.getImageData(0, 0, canvas.width, Math.min(canvas.height, 400)).data;
+            for (let i = 0; i < data.length; i += 16) {
+              if (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245) ink += 1;
+            }
+          });
+          return { canvases: canvases.length, ink };
+        })()`);
+        if (state.canvases > 0 && state.ink > 20) return state;
+        await sleep(400);
+      }
+      return state;
+    })();
+    await cdp.shot('19-preview-ppt.png');
+    if (!(pptCanvas.canvases > 0 && pptCanvas.ink > 20)) {
+      throw new Error('ppt preview failed: ' + JSON.stringify(pptCanvas));
     }
-    await cdp.shot('09-unsupported.png');
+
+    await cdp.evaluate(`document.querySelector('#preview-tabs .tab-close[aria-label="关闭 旧幻灯片.ppt"]').click()`);
+    await sleep(300);
+    const closed = await cdp.evaluate('document.getElementById("preview-tabs").innerText');
+    if (closed.includes('旧幻灯片.ppt')) throw new Error('preview tab did not close');
+    await cdp.shot('20-tab-closed.png');
 
     console.log(JSON.stringify({ ok: true, shots: OUT, root: ROOT }, null, 2));
     cdp.ws.close();

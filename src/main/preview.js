@@ -7,12 +7,16 @@ const PREVIEW_LIMITS = {
   image: 80 * 1024 * 1024,
   pdf: 40 * 1024 * 1024,
   text: 8 * 1024 * 1024,
-  word: 30 * 1024 * 1024
+  word: 30 * 1024 * 1024,
+  sheet: 30 * 1024 * 1024,
+  slide: 40 * 1024 * 1024
 };
 
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp']);
-const TEXT_EXTS = new Set(['.txt', '.md', '.csv', '.log', '.json', '.xml']);
+const TEXT_EXTS = new Set(['.txt', '.md', '.csv', '.log', '.json', '.xml', '.sql', '.js', '.java']);
 const WORD_EXTS = new Set(['.docx', '.doc']);
+const SHEET_EXTS = new Set(['.xls', '.xlsx']);
+const SLIDE_EXTS = new Set(['.ppt', '.pptx']);
 
 const MIME = {
   '.jpg': 'image/jpeg',
@@ -29,10 +33,14 @@ function previewKind(ext) {
   if (e === '.pdf') return 'pdf';
   if (TEXT_EXTS.has(e)) return 'text';
   if (WORD_EXTS.has(e)) return 'word';
+  if (SHEET_EXTS.has(e)) return 'spreadsheet';
+  if (SLIDE_EXTS.has(e)) return 'presentation';
   return 'unsupported';
 }
 
 function limitFor(kind) {
+  if (kind === 'spreadsheet') return PREVIEW_LIMITS.sheet;
+  if (kind === 'presentation') return PREVIEW_LIMITS.slide;
   return PREVIEW_LIMITS[kind] || 0;
 }
 
@@ -153,6 +161,13 @@ async function buildPreview(file, plain) {
       throw err;
     }
   }
+  if (kind === 'spreadsheet' || kind === 'presentation') {
+    return {
+      kind,
+      filename: file.name || ('preview' + file.ext),
+      dataBase64: plain.toString('base64')
+    };
+  }
   return {
     kind: 'unsupported',
     message: '暂不支持预览，可下载后用其他程序打开'
@@ -164,7 +179,9 @@ function limitsSummary() {
     imageMb: PREVIEW_LIMITS.image / 1024 / 1024,
     pdfMb: PREVIEW_LIMITS.pdf / 1024 / 1024,
     textMb: PREVIEW_LIMITS.text / 1024 / 1024,
-    wordMb: PREVIEW_LIMITS.word / 1024 / 1024
+    wordMb: PREVIEW_LIMITS.word / 1024 / 1024,
+    sheetMb: PREVIEW_LIMITS.sheet / 1024 / 1024,
+    slideMb: PREVIEW_LIMITS.slide / 1024 / 1024
   };
 }
 
@@ -175,5 +192,7 @@ module.exports = {
   buildPreview,
   limitsSummary,
   IMAGE_EXTS,
-  TEXT_EXTS
+  TEXT_EXTS,
+  SHEET_EXTS,
+  SLIDE_EXTS
 };

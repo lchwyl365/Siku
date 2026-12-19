@@ -23,6 +23,31 @@ describe('document preview conversion', () => {
     assert.match(preview.html, /several paragraphs/);
   });
 
+  it('decodes sql, js and java as text including gb18030', async () => {
+    const iconv = require('iconv-lite');
+    const sql = await buildPreview({ ext: '.sql', name: '查询.sql' }, iconv.encode('select 云深;', 'gb18030'));
+    const js = await buildPreview({ ext: '.js', name: '脚本.js' }, Buffer.from('const 名称 = "云深";', 'utf8'));
+    const java = await buildPreview({ ext: '.java', name: 'Main.java' }, Buffer.from('class Main { /* 云深 */ }', 'utf8'));
+    const txt = await buildPreview({ ext: '.txt', name: '说明.txt' }, Buffer.from('文本仍可预览', 'utf8'));
+    assert.equal(sql.kind, 'text');
+    assert.equal(sql.text, 'select 云深;');
+    assert.equal(js.text.includes('云深'), true);
+    assert.equal(java.text.includes('云深'), true);
+    assert.equal(txt.text, '文本仍可预览');
+  });
+
+  it('keeps spreadsheet and presentation bytes for local table and slide preview', async () => {
+    const xlsx = await buildPreview({ ext: '.xlsx', name: '表.xlsx' }, Buffer.from('PK-xlsx'));
+    const xls = await buildPreview({ ext: '.xls', name: '表.xls' }, fs.readFileSync(path.join(__dirname, 'fixtures', 'sample.xls')));
+    const pptx = await buildPreview({ ext: '.pptx', name: '片.pptx' }, Buffer.from('PK-pptx'));
+    const ppt = await buildPreview({ ext: '.ppt', name: '片.ppt' }, fs.readFileSync(path.join(__dirname, 'fixtures', 'sample.ppt')));
+    assert.equal(xlsx.kind, 'spreadsheet');
+    assert.equal(xls.kind, 'spreadsheet');
+    assert.equal(pptx.kind, 'presentation');
+    assert.equal(ppt.kind, 'presentation');
+    assert.equal(Buffer.from(xls.dataBase64, 'base64').subarray(0, 4).toString('hex'), 'd0cf11e0');
+  });
+
   it('keeps pdf bytes for local rendering', async () => {
     const pdf = makePdf('YunShen PDF');
     const preview = await buildPreview({ ext: '.pdf', name: 'a.pdf' }, pdf);

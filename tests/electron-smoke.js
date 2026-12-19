@@ -142,7 +142,9 @@ async function main() {
     await sleep(800);
 
     const title = await cdp.evaluate('document.title');
-    if (title !== '云深') throw new Error('unexpected title: ' + title);
+    if (title !== '四库') throw new Error('unexpected title: ' + title);
+    const subtitle = await cdp.evaluate('document.querySelector(".brand-sub") && document.querySelector(".brand-sub").textContent');
+    if (subtitle !== '经史子集，汇于一库') throw new Error('unexpected subtitle: ' + subtitle);
 
     const setupVisible = await cdp.evaluate('!document.getElementById("setup-fields").hidden');
     if (!setupVisible) throw new Error('setup page not shown');

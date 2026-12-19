@@ -147,11 +147,13 @@ function friendlyFsError(err, fallback) {
   return err.message || fallback;
 }
 
-async function handleUploadPaths(paths, categoryId, decisions) {
+async function handleUploadPaths(paths, folderId, decisions, folderHints) {
   requireUnlocked();
   const results = [];
   const duplicates = [];
   const decisionMap = decisions || {};
+  const hints = folderHints || {};
+  const targetFolder = vault.resolveFolderId(session.index, folderId);
   markBusy(1);
   try {
     for (let i = 0; i < paths.length; i += 1) {
@@ -160,7 +162,7 @@ async function handleUploadPaths(paths, categoryId, decisions) {
         kind: 'upload',
         current: i + 1,
         total: paths.length,
-        name: path.basename(filePath),
+        name: path.basename(filePath || ''),
         text: `正在处理 ${i + 1}/${paths.length}`
       });
       try {
@@ -168,36 +170,27 @@ async function handleUploadPaths(paths, categoryId, decisions) {
           results.push({ path: filePath, ok: false, message: '无法读取文件。' });
           continue;
         }
-        const st = fs.statSync(filePath);
-        if (st.isDirectory()) {
-          results.push({
-            path: filePath,
-            ok: false,
-            code: 'IS_DIRECTORY',
-            message: '首版不支持文件夹上传，请改为选择文件。'
-          });
-          continue;
-        }
-        const base = path.basename(filePath);
-        const same = session.index.files.some((f) => f.name === base || f.originalName === base);
-        if (same && !decisionMap[filePath] && !decisionMap[base]) {
-          duplicates.push({ path: filePath, name: base });
-          continue;
-        }
-        const mode = decisionMap[filePath] || decisionMap[base] || 'keep';
-        if (same && mode === 'cancel') {
-          results.push({ path: filePath, ok: false, code: 'DUPLICATE_CANCEL', message: '已取消本次上传。' });
-          continue;
-        }
-        const added = vault.addFileFromPath(
+        const destFolder = hints[filePath] || targetFolder;
+        const imported = vault.importPath(
           ROOT,
           session.masterKey,
           session.index,
           filePath,
-          categoryId,
-          same ? 'keep' : undefined
+          destFolder,
+          {
+            decisions: decisionMap,
+            deferDuplicates: true,
+            onFile: (entry) => {
+              send('task:progress', {
+                kind: 'upload',
+                name: entry.name,
+                text: '正在加密 ' + entry.name
+              });
+            }
+          }
         );
-        results.push({ path: filePath, ok: true, file: added });
+        results.push(...imported.results);
+        duplicates.push(...imported.duplicates);
       } catch (err) {
         results.push({
           path: filePath,
@@ -345,7 +338,7 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('files:pickUpload', async (_e, { categoryId }) => {
+  ipcMain.handle('files:pickUpload', async (_e, { folderId }) => {
     try {
       requireUnlocked();
       const picked = await dialog.showOpenDialog(mainWindow, {
@@ -355,15 +348,32 @@ function registerIpc() {
       if (picked.canceled || !picked.filePaths.length) {
         return { ok: true, canceled: true };
       }
-      return handleUploadPaths(picked.filePaths, categoryId, {});
+      return handleUploadPaths(picked.filePaths, folderId, {});
     } catch (err) {
       return publicError(err);
     }
   });
 
-  ipcMain.handle('files:uploadPaths', async (_e, { paths, categoryId, decisions }) => {
+  ipcMain.handle('files:pickUploadFolder', async (_e, { folderId }) => {
     try {
-      return await handleUploadPaths(paths || [], categoryId, decisions || {});
+      requireUnlocked();
+      const picked = await dialog.showOpenDialog(mainWindow, {
+        title: '选择要上传的文件夹',
+        properties: ['openDirectory', 'multiSelections']
+      });
+      if (picked.canceled || !picked.filePaths.length) {
+        return { ok: true, canceled: true };
+      }
+      return handleUploadPaths(picked.filePaths, folderId, {});
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('files:uploadPaths', async (_e, payload) => {
+    try {
+      const body = payload || {};
+      return await handleUploadPaths(body.paths || [], body.folderId, body.decisions || {}, body.folderHints || {});
     } catch (err) {
       return publicError(err);
     }
@@ -378,10 +388,10 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('files:move', async (_e, { ids, categoryId }) => {
+  ipcMain.handle('files:move', async (_e, { fileIds, folderIds, targetFolderId }) => {
     try {
       requireUnlocked();
-      vault.moveFiles(session.index, ids || [], categoryId);
+      vault.moveItems(session.index, fileIds || [], folderIds || [], targetFolderId);
       vault.saveIndex(ROOT, session.masterKey, session.index);
       return { ok: true, state: vault.publicState(session.index) };
     } catch (err) {
@@ -389,49 +399,51 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('files:delete', async (_e, { ids }) => {
+  ipcMain.handle('files:delete', async (_e, { ids, folderIds }) => {
     try {
       requireUnlocked();
-      vault.deleteFiles(ROOT, session.masterKey, session.index, ids || []);
-      return { ok: true, state: vault.publicState(session.index) };
-    } catch (err) {
-      return publicError(err);
-    }
-  });
-
-  ipcMain.handle('cats:create', async (_e, { name }) => {
-    try {
-      requireUnlocked();
-      vault.createCategory(session.index, name);
-      vault.saveIndex(ROOT, session.masterKey, session.index);
-      return { ok: true, state: vault.publicState(session.index) };
-    } catch (err) {
-      return publicError(err);
-    }
-  });
-
-  ipcMain.handle('cats:rename', async (_e, { id, name }) => {
-    try {
-      requireUnlocked();
-      vault.renameCategory(session.index, id, name);
-      vault.saveIndex(ROOT, session.masterKey, session.index);
-      return { ok: true, state: vault.publicState(session.index) };
-    } catch (err) {
-      return publicError(err);
-    }
-  });
-
-  ipcMain.handle('cats:delete', async (_e, { id }) => {
-    try {
-      requireUnlocked();
-      const cat = vault.categoryById(session.index, id);
-      if (!cat || cat.system) {
-        return { ok: false, message: '系统分类不能删除。' };
+      if (folderIds && folderIds.length) {
+        vault.deleteFolders(ROOT, session.masterKey, session.index, folderIds);
       }
-      const count = session.index.files.filter((f) => f.categoryId === id).length;
-      vault.deleteCategory(session.index, id);
+      if (ids && ids.length) {
+        vault.deleteFiles(ROOT, session.masterKey, session.index, ids);
+      }
+      return { ok: true, state: vault.publicState(session.index) };
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('folders:create', async (_e, { parentId, name }) => {
+    try {
+      requireUnlocked();
+      vault.createFolder(session.index, parentId, name);
       vault.saveIndex(ROOT, session.masterKey, session.index);
-      return { ok: true, moved: count, state: vault.publicState(session.index) };
+      return { ok: true, state: vault.publicState(session.index) };
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('folders:rename', async (_e, { id, name }) => {
+    try {
+      requireUnlocked();
+      vault.renameFolder(session.index, id, name);
+      vault.saveIndex(ROOT, session.masterKey, session.index);
+      return { ok: true, state: vault.publicState(session.index) };
+    } catch (err) {
+      return publicError(err);
+    }
+  });
+
+  ipcMain.handle('folders:delete', async (_e, { id }) => {
+    try {
+      requireUnlocked();
+      if (!vault.folderById(session.index, id)) {
+        return { ok: false, message: '文件夹不存在。' };
+      }
+      vault.deleteFolders(ROOT, session.masterKey, session.index, [id]);
+      return { ok: true, state: vault.publicState(session.index) };
     } catch (err) {
       return publicError(err);
     }
@@ -446,10 +458,13 @@ function registerIpc() {
       try {
         const plain = vault.readObject(ROOT, session.masterKey, file);
         const preview = await buildPreview(file, plain);
+        vault.markUsed(session.index, [file.id]);
+        vault.saveIndex(ROOT, session.masterKey, session.index);
         return {
           ok: true,
           file: vault.publicFile(session.index, file),
-          preview
+          preview,
+          state: vault.publicState(session.index)
         };
       } finally {
         markBusy(-1);
@@ -469,13 +484,14 @@ function registerIpc() {
     return { ok: true };
   });
 
-  ipcMain.handle('files:download', async (_e, { ids }) => {
+  ipcMain.handle('files:download', async (_e, { ids, folderIds }) => {
     try {
       requireUnlocked();
-      const files = (ids || [])
-        .map((id) => vault.findFile(session.index, id))
-        .filter(Boolean);
-      if (!files.length) return { ok: false, message: '请先选择要下载的文件。' };
+      const items = vault.collectDownloadItems(session.index, ids || [], folderIds || []);
+      const files = items.filter((item) => item.file);
+      if (!files.length && !items.some((item) => item.emptyFolder)) {
+        return { ok: false, message: '请先选择要下载的文件或文件夹。' };
+      }
       const picked = await dialog.showOpenDialog(mainWindow, {
         title: '选择下载保存位置',
         properties: ['openDirectory', 'createDirectory']
@@ -485,12 +501,12 @@ function registerIpc() {
       }
       const destDir = picked.filePaths[0];
       const conflicts = [];
-      for (const file of files) {
-        const name = vault.safeDownloadName(file.name);
-        const dest = path.join(destDir, name);
-        if (exists(dest)) conflicts.push({ id: file.id, name });
+      for (const item of files) {
+        const name = vault.safeDownloadName(item.file.name);
+        const dest = path.join(destDir, vault.safeRelativeDir(item.relativeDir), name);
+        if (exists(dest)) conflicts.push({ id: item.file.id, name: item.relativeDir ? item.relativeDir + '/' + name : name });
       }
-      pendingDownload = { destDir, files, decisions: {} };
+      pendingDownload = { destDir, items, decisions: {} };
       if (conflicts.length) {
         return { ok: true, needDecision: true, destDir, conflicts, notice: true };
       }
@@ -592,7 +608,7 @@ function registerIpc() {
           ok: false,
           code: 'NEED_CONFIRM',
           needConfirm: true,
-          message: '还原会替换当前正在使用的仓库。当前仓库中的文件和分类将被备份内容取代，且不能从本机找回。'
+          message: '还原会替换当前正在使用的仓库。当前仓库中的文件和文件夹将被备份内容取代，且不能从本机找回。'
         };
       }
       if (!password) {
@@ -626,17 +642,30 @@ async function finishDownload(decisions) {
   markBusy(1);
   const results = [];
   try {
-    for (let i = 0; i < job.files.length; i += 1) {
-      const file = job.files[i];
+    const fileItems = job.items.filter((item) => item.file);
+    for (const item of job.items) {
+      if (!item.emptyFolder) continue;
+      const dir = path.join(job.destDir, vault.safeRelativeDir(item.relativeDir));
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+        results.push({ name: item.name, ok: true, path: dir });
+      } catch (err) {
+        results.push({ name: item.name, ok: false, message: friendlyFsError(err, '下载失败。') });
+      }
+    }
+    for (let i = 0; i < fileItems.length; i += 1) {
+      const item = fileItems[i];
+      const file = item.file;
       const original = vault.safeDownloadName(file.name);
+      const folder = path.join(job.destDir, vault.safeRelativeDir(item.relativeDir));
       send('task:progress', {
         kind: 'download',
         current: i + 1,
-        total: job.files.length,
+        total: fileItems.length,
         name: original,
-        text: `正在下载 ${i + 1}/${job.files.length}`
+        text: `正在下载 ${i + 1}/${fileItems.length}`
       });
-      let dest = path.join(job.destDir, original);
+      let dest = path.join(folder, original);
       const decision = decisions[file.id] || decisions[original];
       if (exists(dest)) {
         if (decision === 'skip') {
@@ -644,7 +673,7 @@ async function finishDownload(decisions) {
           continue;
         }
         if (decision === 'rename') {
-          dest = vault.uniquePath(job.destDir, original);
+          dest = vault.uniquePath(folder, original);
         } else if (decision !== 'overwrite') {
           results.push({
             id: file.id,
@@ -658,6 +687,7 @@ async function finishDownload(decisions) {
       try {
         const plain = vault.readObject(ROOT, session.masterKey, file);
         vault.writeDownload(dest, plain);
+        vault.markUsed(session.index, [file.id]);
         results.push({ id: file.id, name: path.basename(dest), ok: true, path: dest });
       } catch (err) {
         try {
@@ -670,6 +700,9 @@ async function finishDownload(decisions) {
           message: friendlyFsError(err, '下载失败。')
         });
       }
+    }
+    if (fileItems.length) {
+      try { vault.saveIndex(ROOT, session.masterKey, session.index); } catch {}
     }
   } finally {
     markBusy(-1);

@@ -5,25 +5,29 @@
   const setupFields = document.getElementById('setup-fields');
   const unlockFields = document.getElementById('unlock-fields');
   const authError = document.getElementById('auth-error');
+  const ROOT_ID = 'root';
   const state = {
     unlocked: false,
     files: [],
-    categories: [],
+    folders: [],
     settings: { autoLock: true },
-    currentCat: 'all',
+    view: 'all',
+    folderId: ROOT_ID,
     search: '',
     searchActive: false,
-    sortKey: 'addedAt',
+    searchResults: null,
+    sortKey: 'mtime',
     sortDir: 'desc',
     selected: new Set(),
+    selectedFolders: new Set(),
     lastClicked: null,
     previewFile: null,
-    zoom: 1,
+    previewViewer: null,
     pdfDoc: null,
     pdfPage: 1,
+    zoom: 1,
     limits: null,
-    activeTab: 'files',
-    previewTabs: []
+    previewToken: 0
   };
 
   function $(id) { return document.getElementById(id); }
@@ -60,72 +64,6 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  function applyState(next) {
-    state.files = next.files || [];
-    state.categories = next.categories || [];
-    state.settings = next.settings || { autoLock: true };
-    $('chk-autolock').checked = state.settings.autoLock !== false;
-    renderSidebar();
-    renderList();
-    refreshUsage();
-  }
-
-  function currentFiles() {
-    let list = state.files.slice();
-    if (state.searchActive) {
-      // already replaced by search results in state.searchResults
-      list = (state.searchResults || []).slice();
-    } else if (state.currentCat !== 'all') {
-      list = list.filter((f) => f.categoryId === state.currentCat);
-    }
-    const key = state.sortKey;
-    const dir = state.sortDir === 'asc' ? 1 : -1;
-    list.sort((a, b) => {
-      let av = a[key];
-      let bv = b[key];
-      if (key === 'category') {
-        av = a.categoryName;
-        bv = b.categoryName;
-      }
-      if (key === 'size') return (a.size - b.size) * dir;
-      if (key === 'addedAt') return (new Date(a.addedAt) - new Date(b.addedAt)) * dir;
-      return String(av || '').localeCompare(String(bv || ''), 'zh') * dir;
-    });
-    return list;
-  }
-
-  function renderSidebar() {
-    const allCount = state.files.length;
-    const uncat = state.categories.find((c) => c.id === 'uncategorized');
-    $('count-all').textContent = String(allCount);
-    $('count-uncat').textContent = String(uncat ? uncat.count : 0);
-    $('nav-all').classList.toggle('active', !state.searchActive && state.currentCat === 'all');
-    $('nav-uncat').classList.toggle('active', !state.searchActive && state.currentCat === 'uncategorized');
-    const box = $('cat-list');
-    box.innerHTML = '';
-    state.categories.filter((c) => !c.system).forEach((cat) => {
-      const row = document.createElement('div');
-      row.className = 'cat-row';
-      const btn = document.createElement('button');
-      btn.className = 'cat-item' + (!state.searchActive && state.currentCat === cat.id ? ' active' : '');
-      btn.innerHTML = `<span>${escapeHtml(cat.name)}</span><span class="count">${cat.count}</span>`;
-      btn.addEventListener('click', () => selectCategory(cat.id));
-      const ops = document.createElement('div');
-      ops.className = 'cat-ops';
-      const rename = document.createElement('button');
-      rename.textContent = '改';
-      rename.title = '重命名';
-      rename.addEventListener('click', (e) => { e.stopPropagation(); promptRename(cat); });
-      const del = document.createElement('button');
-      del.textContent = '删';
-      del.title = '删除分类';
-      del.addEventListener('click', (e) => { e.stopPropagation(); confirmDeleteCategory(cat); });
-      ops.append(rename, del);
-      row.append(btn, ops);
-      box.append(row);
-    });
-  }
-
   function escapeHtml(text) {
     return String(text)
       .replace(/&/g, '&amp;')
@@ -134,92 +72,305 @@
       .replace(/"/g, '&quot;');
   }
 
+  function iconHtml(kind, label) {
+    return `<span class="file-ico ${escapeHtml(kind || 'file')}">${escapeHtml(label)}</span>`;
+  }
+
+  function iconLabel(kind) {
+    if (kind === 'folder') return '夹';
+    if (kind === 'word') return 'W';
+    if (kind === 'excel') return 'X';
+    if (kind === 'ppt') return 'P';
+    if (kind === 'pdf') return 'PDF';
+    if (kind === 'text') return 'TXT';
+    if (kind === 'image') return '图';
+    return '文';
+  }
+
+  function applyState(next) {
+    state.files = next.files || [];
+    state.folders = next.folders || [];
+    state.settings = next.settings || { autoLock: true };
+    $('chk-autolock').checked = state.settings.autoLock !== false;
+    if (state.folderId !== ROOT_ID && !state.folders.some((folder) => folder.id === state.folderId)) {
+      state.folderId = ROOT_ID;
+      state.view = 'all';
+    }
+    renderSidebar();
+    renderList();
+    refreshUsage();
+  }
+
+  function folderById(id) {
+    return state.folders.find((folder) => folder.id === id) || null;
+  }
+
+  function childFolders(parentId) {
+    return state.folders.filter((folder) => folder.parentId === parentId);
+  }
+
+  function folderDepth(folder) {
+    let depth = 0;
+    let current = folder;
+    const seen = new Set();
+    while (current && current.parentId && current.parentId !== ROOT_ID && !seen.has(current.id)) {
+      seen.add(current.id);
+      depth += 1;
+      current = folderById(current.parentId);
+    }
+    return depth;
+  }
+
+  function breadcrumbFolders() {
+    const chain = [];
+    let current = folderById(state.folderId);
+    const seen = new Set();
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      chain.unshift(current);
+      current = folderById(current.parentId);
+    }
+    return chain;
+  }
+
+  function compareRows(a, b) {
+    const key = state.sortKey;
+    const dir = state.sortDir === 'asc' ? 1 : -1;
+    if (a.rowKind !== b.rowKind) return a.rowKind === 'folder' ? -1 : 1;
+    if (key === 'size') return ((a.size || 0) - (b.size || 0)) * dir;
+    if (key === 'mtime') return (new Date(a.mtime || 0) - new Date(b.mtime || 0)) * dir;
+    const av = key === 'type' ? (a.type || '') : (a.name || '');
+    const bv = key === 'type' ? (b.type || '') : (b.name || '');
+    return String(av).localeCompare(String(bv), 'zh') * dir;
+  }
+
+  function currentRows() {
+    if (state.searchActive) {
+      return (state.searchResults || []).map((file) => ({ ...file, rowKind: 'file' })).sort(compareRows);
+    }
+    if (state.view === 'recent') {
+      return state.files
+        .filter((file) => file.lastUsedAt)
+        .map((file) => ({ ...file, rowKind: 'file' }))
+        .sort((a, b) => new Date(b.lastUsedAt) - new Date(a.lastUsedAt));
+    }
+    const parentId = state.view === 'folder' ? state.folderId : ROOT_ID;
+    const folders = childFolders(parentId).map((folder) => ({
+      ...folder,
+      rowKind: 'folder',
+      type: '文件夹',
+      kind: 'folder',
+      size: 0
+    }));
+    const files = state.files
+      .filter((file) => file.folderId === parentId)
+      .map((file) => ({ ...file, rowKind: 'file' }));
+    return folders.concat(files).sort(compareRows);
+  }
+
+  function renderSidebar() {
+    const recentCount = state.files.filter((file) => file.lastUsedAt).length;
+    $('count-all').textContent = String(state.files.length);
+    $('count-recent').textContent = String(recentCount);
+    $('nav-all').classList.toggle('active', !state.searchActive && state.view === 'all' && state.folderId === ROOT_ID);
+    $('nav-recent').classList.toggle('active', !state.searchActive && state.view === 'recent');
+    const box = $('folder-list');
+    box.innerHTML = '';
+    const ordered = state.folders.slice().sort((a, b) => String(a.path || a.name).localeCompare(String(b.path || b.name), 'zh'));
+    ordered.forEach((folder) => {
+      const row = document.createElement('div');
+      row.className = 'cat-row';
+      row.style.paddingLeft = (folderDepth(folder) * 12) + 'px';
+      const btn = document.createElement('button');
+      btn.className = 'cat-item' + (!state.searchActive && state.view === 'folder' && state.folderId === folder.id ? ' active' : '');
+      btn.innerHTML = `<span class="folder-label">${iconHtml('folder', '夹')}<span>${escapeHtml(folder.name)}</span></span><span class="count">${folder.count || 0}</span>`;
+      btn.addEventListener('click', () => openFolder(folder.id));
+      const ops = document.createElement('div');
+      ops.className = 'cat-ops';
+      const rename = document.createElement('button');
+      rename.textContent = '改';
+      rename.title = '重命名';
+      rename.addEventListener('click', (e) => { e.stopPropagation(); promptRename(folder); });
+      const del = document.createElement('button');
+      del.textContent = '删';
+      del.title = '删除文件夹';
+      del.addEventListener('click', (e) => { e.stopPropagation(); confirmDeleteFolder(folder); });
+      ops.append(rename, del);
+      row.append(btn, ops);
+      box.append(row);
+    });
+  }
+
+  function renderBreadcrumb() {
+    const box = $('breadcrumb');
+    box.innerHTML = '';
+    if (state.searchActive || state.view === 'recent' || state.folderId === ROOT_ID) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const rootBtn = document.createElement('button');
+    rootBtn.type = 'button';
+    rootBtn.textContent = '全部文件';
+    rootBtn.addEventListener('click', () => showAll());
+    box.append(rootBtn);
+    breadcrumbFolders().forEach((folder, index, list) => {
+      const sep = document.createElement('span');
+      sep.textContent = '/';
+      box.append(sep);
+      if (index === list.length - 1) {
+        const current = document.createElement('span');
+        current.textContent = folder.name;
+        box.append(current);
+      } else {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = folder.name;
+        btn.addEventListener('click', () => openFolder(folder.id));
+        box.append(btn);
+      }
+    });
+  }
+
   function renderList() {
-    const files = currentFiles();
+    const rows = currentRows();
     const body = $('file-body');
     body.innerHTML = '';
-    const title = state.searchActive
-      ? '搜索结果'
-      : (state.currentCat === 'all'
-        ? '全部文件'
-        : ((state.categories.find((c) => c.id === state.currentCat) || {}).name || '文件'));
+    let title = '全部文件';
+    if (state.searchActive) title = '搜索结果';
+    else if (state.view === 'recent') title = '最近';
+    else if (state.view === 'folder') title = (folderById(state.folderId) || {}).name || '文件夹';
     $('scope-title').textContent = title;
-    $('scope-count').textContent = `共 ${files.length} 个文件`;
+    const fileCount = rows.filter((row) => row.rowKind === 'file').length;
+    const folderCount = rows.filter((row) => row.rowKind === 'folder').length;
+    $('scope-count').textContent = folderCount
+      ? `共 ${folderCount} 个文件夹，${fileCount} 个文件`
+      : `共 ${fileCount} 个文件`;
+    renderBreadcrumb();
     const empty = $('empty');
-    if (!files.length) {
+    if (!rows.length) {
       empty.hidden = false;
-      $('empty-text').textContent = state.searchActive ? '没有找到匹配的文件' : '还没有文件，点击上传开始使用';
-      $('btn-empty-upload').hidden = state.searchActive;
+      if (state.searchActive) $('empty-text').textContent = '没有找到匹配的文件';
+      else if (state.view === 'recent') $('empty-text').textContent = '还没有最近打开或使用的文件';
+      else $('empty-text').textContent = '这里还没有文件，可以上传文件或文件夹';
+      $('btn-empty-upload').hidden = state.searchActive || state.view === 'recent';
     } else {
       empty.hidden = true;
     }
-    files.forEach((file) => {
+    rows.forEach((row) => {
       const tr = document.createElement('tr');
-      tr.dataset.id = file.id;
-      if (state.selected.has(file.id)) tr.classList.add('selected');
+      tr.dataset.id = row.id;
+      tr.dataset.kind = row.rowKind;
+      const selected = row.rowKind === 'folder' ? state.selectedFolders.has(row.id) : state.selected.has(row.id);
+      if (selected) tr.classList.add('selected');
+      if (row.rowKind === 'folder') tr.classList.add('folder-row');
+      const sizeText = row.rowKind === 'folder' ? `${row.count || 0} 个文件` : formatSize(row.size);
+      const timeText = formatTime(row.mtime);
       tr.innerHTML = `
-        <td class="col-check"><input type="checkbox" ${state.selected.has(file.id) ? 'checked' : ''} /></td>
-        <td><div class="name-cell"><span class="file-ico">${escapeHtml((file.type || 'FILE').slice(0, 3))}</span><span>${escapeHtml(file.name)}</span></div></td>
-        <td>${escapeHtml(file.categoryName)}</td>
-        <td>${escapeHtml(file.type)}</td>
-        <td title="${file.size} 字节">${formatSize(file.size)}</td>
-        <td>${formatTime(file.addedAt)}</td>`;
-      tr.addEventListener('click', (e) => onRowClick(e, file, files));
-      tr.addEventListener('dblclick', () => openPreview(file));
+        <td class="col-check"><input type="checkbox" ${selected ? 'checked' : ''} /></td>
+        <td><div class="name-cell">${iconHtml(row.kind, iconLabel(row.kind))}<span>${escapeHtml(row.name)}</span></div></td>
+        <td>${escapeHtml(row.type || '')}</td>
+        <td>${escapeHtml(sizeText)}</td>
+        <td>${escapeHtml(timeText)}</td>`;
+      tr.addEventListener('click', (e) => onRowClick(e, row, rows));
+      tr.addEventListener('dblclick', () => {
+        if (row.rowKind === 'folder') openFolder(row.id);
+        else openPreview(row);
+      });
       body.append(tr);
     });
-    $('chk-all').checked = files.length > 0 && files.every((f) => state.selected.has(f.id));
+    const selectable = rows.length > 0 && rows.every((row) => (
+      row.rowKind === 'folder' ? state.selectedFolders.has(row.id) : state.selected.has(row.id)
+    ));
+    $('chk-all').checked = selectable;
   }
 
-  function onRowClick(e, file, files) {
+  function onRowClick(e, row, rows) {
+    const key = row.rowKind === 'folder' ? 'selectedFolders' : 'selected';
     if (e.target && e.target.type === 'checkbox') {
-      if (e.target.checked) state.selected.add(file.id);
-      else state.selected.delete(file.id);
-      state.lastClicked = file.id;
+      if (e.target.checked) state[key].add(row.id);
+      else state[key].delete(row.id);
+      state.lastClicked = row.rowKind + ':' + row.id;
       renderList();
+      if (row.rowKind === 'file' && e.target.checked) openPreview(row);
       return;
     }
     if (e.shiftKey && state.lastClicked) {
-      const ids = files.map((f) => f.id);
+      const ids = rows.map((item) => item.rowKind + ':' + item.id);
       const a = ids.indexOf(state.lastClicked);
-      const b = ids.indexOf(file.id);
+      const b = ids.indexOf(row.rowKind + ':' + row.id);
       const [from, to] = a < b ? [a, b] : [b, a];
-      if (!e.ctrlKey && !e.metaKey) state.selected.clear();
-      for (let i = from; i <= to; i += 1) state.selected.add(ids[i]);
+      if (!e.ctrlKey && !e.metaKey) {
+        state.selected.clear();
+        state.selectedFolders.clear();
+      }
+      for (let i = from; i <= to; i += 1) {
+        const item = rows[i];
+        if (item.rowKind === 'folder') state.selectedFolders.add(item.id);
+        else state.selected.add(item.id);
+      }
     } else if (e.ctrlKey || e.metaKey) {
-      if (state.selected.has(file.id)) state.selected.delete(file.id);
-      else state.selected.add(file.id);
+      if (state[key].has(row.id)) state[key].delete(row.id);
+      else state[key].add(row.id);
     } else {
       state.selected.clear();
-      state.selected.add(file.id);
+      state.selectedFolders.clear();
+      state[key].add(row.id);
     }
-    state.lastClicked = file.id;
+    state.lastClicked = row.rowKind + ':' + row.id;
     renderList();
+    if (row.rowKind === 'file' && !e.shiftKey) openPreview(row);
+    if (row.rowKind === 'folder' && !e.ctrlKey && !e.metaKey && !e.shiftKey) closePreview(false);
   }
 
-  function selectedIds() {
+  function selectedFileIds() {
     return Array.from(state.selected);
   }
 
-  function selectedFiles() {
-    const ids = state.selected;
-    const source = state.searchActive ? (state.searchResults || []) : state.files;
-    return source.filter((f) => ids.has(f.id));
+  function selectedFolderIds() {
+    return Array.from(state.selectedFolders);
   }
 
-  function uploadCategoryId() {
-    if (state.searchActive) return 'uncategorized';
-    if (state.currentCat && state.currentCat !== 'all') return state.currentCat;
-    return 'uncategorized';
+  function uploadFolderId() {
+    if (state.searchActive || state.view === 'recent') return ROOT_ID;
+    if (state.view === 'folder') return state.folderId;
+    return ROOT_ID;
   }
 
-  function selectCategory(id) {
-    state.currentCat = id;
+  function showAll() {
+    state.view = 'all';
+    state.folderId = ROOT_ID;
     state.searchActive = false;
     state.search = '';
     $('search').value = '';
     state.selected.clear();
-    activateTab('files');
+    state.selectedFolders.clear();
+    renderSidebar();
+    renderList();
+  }
+
+  function showRecent() {
+    state.view = 'recent';
+    state.folderId = ROOT_ID;
+    state.searchActive = false;
+    state.search = '';
+    $('search').value = '';
+    state.selected.clear();
+    state.selectedFolders.clear();
+    closePreview(false);
+    renderSidebar();
+    renderList();
+  }
+
+  function openFolder(id) {
+    state.view = 'folder';
+    state.folderId = id;
+    state.searchActive = false;
+    state.search = '';
+    $('search').value = '';
+    state.selected.clear();
+    state.selectedFolders.clear();
+    closePreview(false);
     renderSidebar();
     renderList();
   }
@@ -227,8 +378,9 @@
   function showAuth(initialized) {
     state.unlocked = false;
     state.files = [];
-    state.categories = [];
+    state.folders = [];
     state.selected.clear();
+    state.selectedFolders.clear();
     authView.hidden = false;
     appView.hidden = true;
     setupFields.hidden = initialized;
@@ -237,7 +389,7 @@
     $('setup-password').value = '';
     $('setup-confirm').value = '';
     $('unlock-password').value = '';
-    closeAllPreviews(false);
+    closePreview(false);
   }
 
   function showApp() {
@@ -303,12 +455,13 @@
       return;
     }
     showApp();
-    state.currentCat = 'all';
+    state.view = 'all';
+    state.folderId = ROOT_ID;
     applyState(res.state);
   }
 
   async function doLock() {
-    await closeAllPreviews(true);
+    await closePreview(true);
     await api.lock();
     const status = await api.status();
     showAuth(status.initialized);
@@ -332,7 +485,7 @@
     return new Promise((resolve) => {
       openModal({
         title,
-        bodyHtml: `<input id="modal-input" value="${escapeHtml(value || '')}" maxlength="32" />`,
+        bodyHtml: `<input id="modal-input" value="${escapeHtml(value || '')}" maxlength="80" />`,
         onOk: () => {
           resolve($('modal-input').value);
         }
@@ -342,74 +495,85 @@
     });
   }
 
-  async function promptRename(cat) {
-    const name = await promptText('重命名分类', cat.name);
+  async function promptRename(folder) {
+    const name = await promptText('重命名文件夹', folder.name);
     if (name == null) return;
-    const res = await api.renameCategory(cat.id, name);
+    const res = await api.renameFolder(folder.id, name);
     if (!res.ok) return toast(res.message);
     applyState(res.state);
   }
 
-  async function confirmDeleteCategory(cat) {
-    const count = cat.count || 0;
+  async function confirmDeleteFolder(folder) {
+    const count = folder.count || 0;
     const msg = count
-      ? `分类「${cat.name}」下还有 ${count} 个文件。删除分类后，这些文件将移入「未分类」，文件本身不会被删除。`
-      : `确定删除分类「${cat.name}」？`;
+      ? `确定删除文件夹「${folder.name}」？其中的 ${count} 个文件会一起删除，且不能在四库内恢复。`
+      : `确定删除文件夹「${folder.name}」？`;
     openModal({
-      title: '删除分类',
+      title: '删除文件夹',
       bodyHtml: `<p>${escapeHtml(msg)}</p>`,
-      okText: '删除分类',
+      okText: '删除',
       onOk: async () => {
-        const res = await api.deleteCategory(cat.id);
+        const res = await api.deleteFolder(folder.id);
         if (!res.ok) { toast(res.message); return false; }
-        if (state.currentCat === cat.id) state.currentCat = 'uncategorized';
+        if (state.folderId === folder.id) showAll();
         applyState(res.state);
       }
     });
   }
 
-  async function handleUploadResult(res) {
+  async function createFolderFlow() {
+    const name = await promptText('新建文件夹', '');
+    if (name == null) return;
+    const res = await api.createFolder(uploadFolderId(), name);
+    if (!res.ok) return toast(res.message);
+    applyState(res.state);
+  }
+
+  async function handleUploadResult(res, originalPaths) {
     if (!res || res.canceled) return;
     if (!res.ok) return toast(res.message || '上传失败。');
     if (res.duplicates && res.duplicates.length) {
-      await resolveDuplicates(res);
+      await resolveDuplicates(res, originalPaths);
       return;
     }
     applyState(res.state);
-    const failed = (res.results || []).filter((r) => !r.ok);
-    const okCount = (res.results || []).filter((r) => r.ok).length;
+    const failed = (res.results || []).filter((item) => !item.ok);
+    const okFiles = (res.results || []).filter((item) => item.ok && item.file).length;
+    const okFolders = (res.results || []).filter((item) => item.ok && item.folder).length;
     if (failed.length) {
-      toast(`成功 ${okCount} 个，失败 ${failed.length} 个：${failed[0].message}`);
-    } else if (okCount) {
-      toast(`已上传 ${okCount} 个文件`);
+      toast(`成功 ${okFiles} 个文件，失败 ${failed.length} 个：${failed[0].message}`);
+    } else if (okFiles || okFolders) {
+      toast(okFolders ? `已上传 ${okFolders} 个文件夹，${okFiles} 个文件` : `已上传 ${okFiles} 个文件`);
     }
   }
 
-  function resolveDuplicates(res) {
+  function resolveDuplicates(res, originalPaths) {
     return new Promise((resolve) => {
-      const names = res.duplicates.map((d) => d.name).join('、');
+      const names = res.duplicates.map((item) => item.name).join('、');
       openModal({
         title: '同名文件已存在',
         bodyHtml: `<p>以下文件已存在：${escapeHtml(names)}</p><p>请选择保留两者，或取消本次这些文件的上传。已成功的其他文件会保留。</p>`,
         okText: '保留两者',
         onOk: async () => {
           const decisions = {};
-          res.duplicates.forEach((d) => { decisions[d.path] = 'keep'; });
-          const again = await api.uploadPaths(res.duplicates.map((d) => d.path), uploadCategoryId(), decisions);
+          const hints = {};
+          res.duplicates.forEach((item) => {
+            decisions[item.path] = 'keep';
+            hints[item.path] = item.folderId;
+          });
+          const again = await api.uploadPaths(res.duplicates.map((item) => item.path), uploadFolderId(), decisions, hints);
           if (again.ok) applyState(again.state);
-          const failed = (res.results || []).concat(again.results || []).filter((r) => !r.ok);
+          const failed = (res.results || []).concat(again.results || []).filter((item) => !item.ok);
           if (failed.length) toast(failed[0].message);
           else toast('已保留同名文件');
           resolve();
         }
       });
-      const originalCancel = $('modal-cancel').onclick;
       $('modal-cancel').onclick = async () => {
         $('modal').hidden = true;
         if (res.state) applyState(res.state);
         toast('已取消同名文件的本次上传');
         resolve();
-        return originalCancel;
       };
     });
   }
@@ -417,7 +581,17 @@
   async function uploadPicked() {
     setBusy(true, '正在处理…');
     try {
-      const res = await api.pickUpload(uploadCategoryId());
+      const res = await api.pickUpload(uploadFolderId());
+      await handleUploadResult(res);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function uploadPickedFolder() {
+    setBusy(true, '正在处理…');
+    try {
+      const res = await api.pickUploadFolder(uploadFolderId());
       await handleUploadResult(res);
     } finally {
       setBusy(false);
@@ -427,26 +601,24 @@
   async function uploadDropped(paths) {
     const inspect = await api.inspectPaths(paths);
     if (!inspect.ok) return toast(inspect.message);
-    if ((inspect.items || []).some((i) => i.kind === 'directory')) {
-      toast('首版不支持文件夹上传，请改为选择文件。');
-    }
-    const files = (inspect.items || []).filter((i) => i.kind === 'file').map((i) => i.path);
-    if (!files.length) return;
+    const usable = (inspect.items || []).filter((item) => item.kind === 'file' || item.kind === 'directory').map((item) => item.path);
+    if (!usable.length) return toast('没有可上传的文件或文件夹。');
     setBusy(true, '正在处理…');
     try {
-      const res = await api.uploadPaths(files, uploadCategoryId(), {});
-      await handleUploadResult(res);
+      const res = await api.uploadPaths(usable, uploadFolderId(), {});
+      await handleUploadResult(res, usable);
     } finally {
       setBusy(false);
     }
   }
 
-  async function downloadSelected(ids) {
-    const useIds = ids && ids.length ? ids : selectedIds();
-    if (!useIds.length) return toast('请先选择要下载的文件。');
+  async function downloadSelected(ids, folderIds) {
+    const useIds = ids && ids.length ? ids : selectedFileIds();
+    const useFolders = folderIds || (ids && ids.length ? [] : selectedFolderIds());
+    if (!useIds.length && !useFolders.length) return toast('请先选择要下载的文件或文件夹。');
     setBusy(true, '正在下载…');
     try {
-      const res = await api.download(useIds);
+      const res = await api.download(useIds, useFolders);
       if (res.canceled) return;
       if (!res.ok) return toast(res.message);
       if (res.needDecision) {
@@ -455,6 +627,8 @@
         return;
       }
       finishDownloadToast(res);
+      const latest = await api.getState();
+      if (latest.ok) applyState(latest.state);
     } finally {
       setBusy(false);
     }
@@ -462,10 +636,10 @@
 
   function decideConflicts(res) {
     return new Promise((resolve) => {
-      const rows = res.conflicts.map((c) => `
+      const rows = res.conflicts.map((item) => `
         <div class="conflict-row">
-          <span>${escapeHtml(c.name)}</span>
-          <select data-id="${c.id}">
+          <span>${escapeHtml(item.name)}</span>
+          <select data-id="${item.id}">
             <option value="overwrite">覆盖</option>
             <option value="rename">重命名</option>
             <option value="skip">跳过</option>
@@ -483,6 +657,8 @@
           const done = await api.resolveDownloadConflicts({ decisions });
           setBusy(false);
           finishDownloadToast(done);
+          const latest = await api.getState();
+          if (latest.ok) applyState(latest.state);
           resolve();
         }
       });
@@ -492,8 +668,8 @@
 
   function finishDownloadToast(res) {
     if (!res || !res.ok) return toast((res && res.message) || '下载失败。');
-    const okCount = (res.results || []).filter((r) => r.ok).length;
-    const fail = (res.results || []).filter((r) => !r.ok && !r.skipped);
+    const okCount = (res.results || []).filter((item) => item.ok).length;
+    const fail = (res.results || []).filter((item) => !item.ok && !item.skipped);
     if (fail.length) toast(`下载完成 ${okCount} 个，失败 ${fail.length} 个：${fail[0].message}`);
     else toast(`已下载 ${okCount} 个文件。下载结果不受四库密码保护，请自行保管。`);
     if (okCount) {
@@ -507,36 +683,61 @@
   }
 
   async function deleteSelected() {
-    const files = selectedFiles();
-    if (!files.length) return toast('请先选择要删除的文件。');
-    const text = files.length === 1
-      ? `确定删除文件「${files[0].name}」？删除后不能在四库内恢复。`
-      : `确定删除选中的 ${files.length} 个文件？删除后不能在四库内恢复。`;
+    const fileIds = selectedFileIds();
+    const folderIds = selectedFolderIds();
+    if (!fileIds.length && !folderIds.length) return toast('请先选择要删除的文件或文件夹。');
+    const text = folderIds.length
+      ? `确定删除选中的内容？文件夹里的文件会一起删除，且不能在四库内恢复。`
+      : (fileIds.length === 1
+        ? '确定删除这个文件？删除后不能在四库内恢复。'
+        : `确定删除选中的 ${fileIds.length} 个文件？删除后不能在四库内恢复。`);
     openModal({
       title: '确认删除',
       bodyHtml: `<p>${escapeHtml(text)}</p>`,
       okText: '删除',
       onOk: async () => {
-        const res = await api.remove(files.map((f) => f.id));
+        const res = await api.remove(fileIds, folderIds);
         if (!res.ok) { toast(res.message); return false; }
+        if (state.previewFile && fileIds.includes(state.previewFile.id)) await closePreview(true);
         state.selected.clear();
+        state.selectedFolders.clear();
         applyState(res.state);
-        files.forEach((file) => closePreviewTab(file.id, false));
         if (state.searchActive) await runSearch($('search').value);
       }
     });
   }
 
+  function folderOptions(exceptIds) {
+    const blocked = new Set();
+    (exceptIds || []).forEach((id) => {
+      blocked.add(id);
+      state.folders.forEach((folder) => {
+        if ((folder.path || '').startsWith(((folderById(id) || {}).path || id) + '/')) blocked.add(folder.id);
+      });
+    });
+    const options = [`<option value="${ROOT_ID}">全部文件</option>`];
+    state.folders
+      .slice()
+      .sort((a, b) => String(a.path || a.name).localeCompare(String(b.path || b.name), 'zh'))
+      .forEach((folder) => {
+        if (blocked.has(folder.id)) return;
+        options.push(`<option value="${folder.id}">${escapeHtml(folder.path || folder.name)}</option>`);
+      });
+    return options.join('');
+  }
+
   async function moveSelected() {
-    const ids = selectedIds();
-    if (!ids.length) return toast('请先选择要移动的文件。');
-    const options = state.categories.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+    const fileIds = selectedFileIds();
+    const folderIds = selectedFolderIds();
+    if (!fileIds.length && !folderIds.length) return toast('请先选择要移动的文件或文件夹。');
     openModal({
-      title: '移动到分类',
-      bodyHtml: `<select id="move-target">${options}</select>`,
+      title: '移动到文件夹',
+      bodyHtml: `<select id="move-target">${folderOptions(folderIds)}</select>`,
       onOk: async () => {
-        const res = await api.move(ids, $('move-target').value);
+        const res = await api.move(fileIds, folderIds, $('move-target').value);
         if (!res.ok) { toast(res.message); return false; }
+        state.selected.clear();
+        state.selectedFolders.clear();
         applyState(res.state);
         if (state.searchActive) await runSearch($('search').value);
       }
@@ -557,88 +758,26 @@
     state.searchActive = true;
     state.searchResults = res.files || [];
     state.selected.clear();
+    state.selectedFolders.clear();
     renderSidebar();
     renderList();
   }
 
-  function previewTab(id) {
-    return state.previewTabs.find((tab) => tab.id === id) || null;
-  }
-
-  function renderTabs() {
-    const filesTab = $('tab-files');
-    filesTab.classList.toggle('active', state.activeTab === 'files');
-    filesTab.setAttribute('aria-selected', state.activeTab === 'files' ? 'true' : 'false');
-    const box = $('preview-tabs');
-    box.innerHTML = '';
-    state.previewTabs.forEach((tab) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'tab' + (state.activeTab === tab.id ? ' active' : '');
-      btn.dataset.tab = tab.id;
-      btn.setAttribute('role', 'tab');
-      btn.innerHTML = `<span class="tab-label">${escapeHtml(tab.file.name)}</span>`;
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.className = 'tab-close';
-      close.title = '关闭标签';
-      close.setAttribute('aria-label', '关闭 ' + tab.file.name);
-      close.textContent = '×';
-      close.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closePreviewTab(tab.id, true);
-      });
-      btn.append(close);
-      btn.addEventListener('click', () => activateTab(tab.id));
-      box.append(btn);
-    });
-  }
-
-  function activateTab(id) {
-    state.activeTab = id;
-    const filesActive = id === 'files';
-    $('list-pane').hidden = !filesActive;
-    state.previewTabs.forEach((tab) => {
-      const pane = document.getElementById('pane-' + tab.id);
-      if (pane) pane.hidden = tab.id !== id;
-    });
-    const current = previewTab(id);
-    state.previewFile = current ? current.file : null;
-    renderTabs();
-  }
-
-  function destroyTabResources(tab) {
-    if (!tab) return;
-    if (tab.viewer && typeof tab.viewer.destroy === 'function') {
-      try { tab.viewer.destroy(); } catch {}
+  function destroyPreviewResources() {
+    if (state.previewViewer && typeof state.previewViewer.destroy === 'function') {
+      try { state.previewViewer.destroy(); } catch {}
     }
-    tab.viewer = null;
-    tab.pdfDoc = null;
-    tab.preview = null;
-  }
-
-  async function closePreviewTab(id, notifyMain) {
-    const index = state.previewTabs.findIndex((tab) => tab.id === id);
-    if (index < 0) return;
-    const tab = state.previewTabs[index];
-    destroyTabResources(tab);
-    const pane = document.getElementById('pane-' + id);
-    if (pane) pane.remove();
-    state.previewTabs.splice(index, 1);
-    if (state.activeTab === id) {
-      const next = state.previewTabs[index] || state.previewTabs[index - 1];
-      activateTab(next ? next.id : 'files');
-    } else {
-      renderTabs();
-    }
-    if (notifyMain && !state.previewTabs.length) await api.closePreview();
-  }
-
-  async function closeAllPreviews(notifyMain) {
-    const ids = state.previewTabs.map((tab) => tab.id);
-    for (const id of ids) await closePreviewTab(id, false);
+    state.previewViewer = null;
+    state.pdfDoc = null;
     state.previewFile = null;
-    activateTab('files');
+  }
+
+  async function closePreview(notifyMain) {
+    state.previewToken += 1;
+    destroyPreviewResources();
+    $('preview-pane').hidden = true;
+    $('preview-body').innerHTML = '';
+    $('preview-body').classList.remove('office');
     if (notifyMain) await api.closePreview();
   }
 
@@ -649,56 +788,16 @@
     return bytes;
   }
 
-  function ensurePreviewPane(tab) {
-    let pane = document.getElementById('pane-' + tab.id);
-    if (pane) return pane;
-    pane = document.createElement('div');
-    pane.className = 'preview-pane';
-    pane.id = 'pane-' + tab.id;
-    pane.hidden = true;
-    pane.innerHTML = `
-      <div class="preview-bar">
-        <strong class="preview-title"></strong>
-        <div class="preview-tools">
-          <button type="button" class="btn-zoom-out" hidden>缩小</button>
-          <button type="button" class="btn-zoom-in" hidden>放大</button>
-          <button type="button" class="btn-prev-page" hidden>上一页</button>
-          <span class="page-label" hidden></span>
-          <button type="button" class="btn-next-page" hidden>下一页</button>
-          <button type="button" class="primary btn-preview-download">下载</button>
-        </div>
-      </div>
-      <div class="preview-body"></div>`;
-    pane.querySelector('.preview-title').textContent = tab.file.name;
-    pane.querySelector('.btn-preview-download').addEventListener('click', () => downloadSelected([tab.file.id]));
-    pane.querySelector('.btn-zoom-in').addEventListener('click', () => {
-      tab.zoom = Math.min(4, (tab.zoom || 1) + 0.2);
-      const img = pane.querySelector('.preview-image');
-      if (img) img.style.width = (tab.zoom * 100) + '%';
-    });
-    pane.querySelector('.btn-zoom-out').addEventListener('click', () => {
-      tab.zoom = Math.max(0.2, (tab.zoom || 1) - 0.2);
-      const img = pane.querySelector('.preview-image');
-      if (img) img.style.width = (tab.zoom * 100) + '%';
-    });
-    pane.querySelector('.btn-prev-page').addEventListener('click', async () => {
-      if (tab.pdfPage > 1) {
-        tab.pdfPage -= 1;
-        await drawPdfPage(tab);
-      }
-    });
-    pane.querySelector('.btn-next-page').addEventListener('click', async () => {
-      if (tab.pdfDoc && tab.pdfPage < tab.pdfDoc.numPages) {
-        tab.pdfPage += 1;
-        await drawPdfPage(tab);
-      }
-    });
-    $('preview-stack').append(pane);
-    return pane;
+  function resetPreviewTools() {
+    $('btn-zoom-in').hidden = true;
+    $('btn-zoom-out').hidden = true;
+    $('btn-prev-page').hidden = true;
+    $('btn-next-page').hidden = true;
+    $('page-label').hidden = true;
   }
 
-  async function renderOffice(tab, pane, preview) {
-    const body = pane.querySelector('.preview-body');
+  async function renderOffice(preview) {
+    const body = $('preview-body');
     body.classList.add('office');
     body.innerHTML = '';
     const host = document.createElement('div');
@@ -723,9 +822,9 @@
         if (err) reject(err);
         else resolve();
       };
-      tab.viewer = window.YunShenOfficeViewer.mountViewer(host, {
+      state.previewViewer = window.YunShenOfficeViewer.mountViewer(host, {
         buffer: bytes.buffer,
-        filename: preview.filename || tab.file.name,
+        filename: preview.filename || (state.previewFile && state.previewFile.name) || 'file',
         options: {
           renderers: window.YunShenOfficeViewer.renderers,
           rendererMode: 'replace',
@@ -747,18 +846,18 @@
     });
   }
 
-  async function renderPreview(tab, preview) {
-    const pane = ensurePreviewPane(tab);
-    const body = pane.querySelector('.preview-body');
+  async function renderPreview(preview) {
+    const body = $('preview-body');
     body.classList.remove('office');
     body.innerHTML = '';
+    resetPreviewTools();
     if (preview.kind === 'image') {
-      pane.querySelector('.btn-zoom-in').hidden = false;
-      pane.querySelector('.btn-zoom-out').hidden = false;
-      tab.zoom = 1;
+      $('btn-zoom-in').hidden = false;
+      $('btn-zoom-out').hidden = false;
+      state.zoom = 1;
       const img = document.createElement('img');
       img.src = `data:${preview.mime};base64,${preview.dataBase64}`;
-      img.alt = tab.file.name;
+      img.alt = state.previewFile ? state.previewFile.name : '';
       img.className = 'preview-image';
       body.append(img);
     } else if (preview.kind === 'text') {
@@ -771,27 +870,27 @@
       view.innerHTML = preview.html;
       body.append(view);
     } else if (preview.kind === 'pdf') {
-      await renderPdf(tab, preview.dataBase64);
+      await renderPdf(preview.dataBase64);
     } else if (preview.kind === 'spreadsheet' || preview.kind === 'presentation') {
-      await renderOffice(tab, pane, preview);
+      await renderOffice(preview);
     }
   }
 
   async function openPreview(file) {
-    const existing = previewTab(file.id);
-    if (existing) {
-      activateTab(file.id);
-      return;
-    }
+    if (!file || file.rowKind === 'folder') return;
+    if (state.previewFile && state.previewFile.id === file.id && !$('preview-pane').hidden) return;
+    const token = ++state.previewToken;
+    destroyPreviewResources();
     setBusy(true, '正在解密并打开预览…');
     try {
       const res = await api.preview(file.id);
+      if (token !== state.previewToken) return;
       if (!res.ok) {
         openModal({
           title: '无法预览',
           bodyHtml: `<p>${escapeHtml(res.message || '无法预览该文件。')}</p><p>仍可尝试下载后用其他程序打开。</p>`,
           okText: '下载',
-          onOk: async () => { await downloadSelected([file.id]); }
+          onOk: async () => { await downloadSelected([file.id], []); }
         });
         return;
       }
@@ -801,51 +900,55 @@
           title: preview.kind === 'too-large' ? '文件过大' : '暂不支持预览',
           bodyHtml: `<p>${escapeHtml(preview.message)}</p>`,
           okText: '下载',
-          onOk: async () => { await downloadSelected([file.id]); }
+          onOk: async () => { await downloadSelected([file.id], []); }
         });
         return;
       }
-      const tab = { id: file.id, file, preview, zoom: 1, pdfDoc: null, pdfPage: 1, viewer: null };
-      state.previewTabs.push(tab);
+      state.previewFile = res.file || file;
+      $('preview-title').textContent = state.previewFile.name;
+      $('preview-pane').hidden = false;
       try {
-        await renderPreview(tab, preview);
-        activateTab(tab.id);
+        await renderPreview(preview);
       } catch (err) {
-        await closePreviewTab(tab.id, true);
+        await closePreview(true);
         openModal({
           title: '无法预览',
           bodyHtml: `<p>${escapeHtml((err && err.message) || '无法预览该文件。')}</p><p>仍可尝试下载后用其他程序打开。</p>`,
           okText: '下载',
-          onOk: async () => { await downloadSelected([file.id]); }
+          onOk: async () => { await downloadSelected([file.id], []); }
         });
+        return;
+      }
+      if (res.state) {
+        state.files = res.state.files || state.files;
+        state.folders = res.state.folders || state.folders;
+        renderSidebar();
+        if (state.view === 'recent') renderList();
       }
     } finally {
-      setBusy(false);
+      if (token === state.previewToken) setBusy(false);
     }
   }
 
-  async function renderPdf(tab, dataBase64) {
+  async function renderPdf(dataBase64) {
     if (!window.pdfjsLib) {
       toast('PDF 预览组件未能加载。');
       return;
     }
     pdfjsLib.GlobalWorkerOptions.workerSrc = '../../node_modules/pdfjs-dist/build/pdf.worker.min.js';
     const doc = await pdfjsLib.getDocument({ data: base64ToBytes(dataBase64) }).promise;
-    tab.pdfDoc = doc;
-    tab.pdfPage = 1;
-    const pane = ensurePreviewPane(tab);
-    pane.querySelector('.btn-prev-page').hidden = false;
-    pane.querySelector('.btn-next-page').hidden = false;
-    pane.querySelector('.page-label').hidden = false;
-    await drawPdfPage(tab);
+    state.pdfDoc = doc;
+    state.pdfPage = 1;
+    $('btn-prev-page').hidden = false;
+    $('btn-next-page').hidden = false;
+    $('page-label').hidden = false;
+    await drawPdfPage();
   }
 
-  async function drawPdfPage(tab) {
-    if (!tab || !tab.pdfDoc) return;
-    const pane = document.getElementById('pane-' + tab.id);
-    if (!pane) return;
-    const page = await tab.pdfDoc.getPage(tab.pdfPage);
-    const viewport = page.getViewport({ scale: 1.25 });
+  async function drawPdfPage() {
+    if (!state.pdfDoc) return;
+    const page = await state.pdfDoc.getPage(state.pdfPage);
+    const viewport = page.getViewport({ scale: 1.15 });
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     canvas.width = viewport.width;
@@ -854,10 +957,10 @@
     const wrap = document.createElement('div');
     wrap.className = 'pdf-page';
     wrap.append(canvas);
-    const body = pane.querySelector('.preview-body');
+    const body = $('preview-body');
     body.innerHTML = '';
     body.append(wrap);
-    pane.querySelector('.page-label').textContent = `${tab.pdfPage} / ${tab.pdfDoc.numPages}`;
+    $('page-label').textContent = `${state.pdfPage} / ${state.pdfDoc.numPages}`;
   }
 
   async function refreshUsage() {
@@ -913,7 +1016,7 @@
       const confirmed = await new Promise((resolve) => {
         openModal({
           title: '确认替换当前仓库',
-          bodyHtml: '<p>还原会替换当前正在使用的仓库。当前仓库中的文件和分类将被备份内容取代，且不能从本机找回。</p><p>请确认已经导出需要保留的备份。</p>',
+          bodyHtml: '<p>还原会替换当前正在使用的仓库。当前仓库中的文件和文件夹将被备份内容取代，且不能从本机找回。</p><p>请确认已经导出需要保留的备份。</p>',
           okText: '确认替换',
           onOk: () => { resolve(true); }
         });
@@ -934,7 +1037,7 @@
         toast(res.message || '还原失败。');
         return;
       }
-      await closeAllPreviews(false);
+      await closePreview(false);
       const status = await api.status();
       showAuth(status.initialized);
       toast(res.notice || '仓库已还原，请使用原密码解锁。');
@@ -973,10 +1076,12 @@
         <p>忘记密码无法找回。四库不保存密码，也不提供重置后查看旧文件的途径。</p>
         <p>下载到本地的文件是明文，不再受四库密码保护。</p>
         <p>导出的备份仍是加密数据，拷到另一台电脑后需要原密码才能还原。忘记密码时，备份也不能还原出明文。</p>
-        <p>搜索只匹配文件名和分类名，不搜索正文。</p>
+        <p>可以新建文件夹，也可以把文件夹直接拖进窗口。文件夹里的文件会加密保存，并保留原来的文件夹结构。</p>
+        <p>搜索只匹配文件名和文件夹名，不搜索正文。</p>
+        <p>点击文件后，右侧显示预览。列表仍留在主区域。</p>
         <p>预览上限：图片 ${limits.imageMb} MB，PDF ${limits.pdfMb} MB，文本 ${limits.textMb} MB，Word ${limits.wordMb} MB，表格 ${limits.sheetMb} MB，演示 ${limits.slideMb} MB。超出后请下载打开。</p>
         <p>仓库占用只统计加密后的仓库数据。</p>
-        <p>首版不支持文件夹上传，也没有回收站。</p>`,
+        <p>没有回收站。删除后不能在四库内恢复。</p>`,
       hideCancel: true,
       onOk: () => true
     });
@@ -989,12 +1094,14 @@
     $('unlock-password').addEventListener('keydown', (e) => { if (e.key === 'Enter') doUnlock(); });
     $('btn-lock').addEventListener('click', doLock);
     $('btn-upload').addEventListener('click', uploadPicked);
+    $('btn-upload-folder').addEventListener('click', uploadPickedFolder);
     $('btn-empty-upload').addEventListener('click', uploadPicked);
     $('btn-download').addEventListener('click', () => downloadSelected());
     $('btn-delete').addEventListener('click', deleteSelected);
     $('btn-move').addEventListener('click', moveSelected);
+    $('btn-new-folder').addEventListener('click', createFolderFlow);
+    $('btn-new-folder-main').addEventListener('click', createFolderFlow);
     $('btn-restore-auth').addEventListener('click', restoreBackupFlow);
-    $('tab-files').addEventListener('click', () => activateTab('files'));
     $('btn-win-min').addEventListener('click', () => api.windowMinimize());
     $('btn-win-max').addEventListener('click', async () => {
       const res = await api.windowToggleMaximize();
@@ -1011,15 +1118,8 @@
     });
     api.windowIsMaximized().then((res) => setMaximizedButton(res && res.maximized));
     api.onWindowState((payload) => setMaximizedButton(payload && payload.maximized));
-    $('btn-new-cat').addEventListener('click', async () => {
-      const name = await promptText('新建分类', '');
-      if (name == null) return;
-      const res = await api.createCategory(name);
-      if (!res.ok) return toast(res.message);
-      applyState(res.state);
-    });
-    $('nav-all').addEventListener('click', () => selectCategory('all'));
-    $('nav-uncat').addEventListener('click', () => selectCategory('uncategorized'));
+    $('nav-all').addEventListener('click', showAll);
+    $('nav-recent').addEventListener('click', showRecent);
     $('btn-more').addEventListener('click', () => { $('more-menu').hidden = !$('more-menu').hidden; });
     $('btn-export').addEventListener('click', () => { $('more-menu').hidden = true; exportBackup(); });
     $('btn-restore').addEventListener('click', () => { $('more-menu').hidden = true; restoreBackupFlow(); });
@@ -1034,6 +1134,32 @@
       const res = await api.setAutoLock($('chk-autolock').checked);
       if (res.ok) applyState(res.state);
     });
+    $('btn-preview-close').addEventListener('click', () => closePreview(true));
+    $('btn-preview-download').addEventListener('click', () => {
+      if (state.previewFile) downloadSelected([state.previewFile.id], []);
+    });
+    $('btn-zoom-in').addEventListener('click', () => {
+      state.zoom = Math.min(4, (state.zoom || 1) + 0.2);
+      const img = $('preview-body').querySelector('.preview-image');
+      if (img) img.style.width = (state.zoom * 100) + '%';
+    });
+    $('btn-zoom-out').addEventListener('click', () => {
+      state.zoom = Math.max(0.2, (state.zoom || 1) - 0.2);
+      const img = $('preview-body').querySelector('.preview-image');
+      if (img) img.style.width = (state.zoom * 100) + '%';
+    });
+    $('btn-prev-page').addEventListener('click', async () => {
+      if (state.pdfPage > 1) {
+        state.pdfPage -= 1;
+        await drawPdfPage();
+      }
+    });
+    $('btn-next-page').addEventListener('click', async () => {
+      if (state.pdfDoc && state.pdfPage < state.pdfDoc.numPages) {
+        state.pdfPage += 1;
+        await drawPdfPage();
+      }
+    });
     let searchTimer = null;
     $('search').addEventListener('input', () => {
       clearTimeout(searchTimer);
@@ -1044,9 +1170,18 @@
       runSearch('');
     });
     $('chk-all').addEventListener('change', () => {
-      const files = currentFiles();
-      if ($('chk-all').checked) files.forEach((f) => state.selected.add(f.id));
-      else files.forEach((f) => state.selected.delete(f.id));
+      const rows = currentRows();
+      if ($('chk-all').checked) {
+        rows.forEach((row) => {
+          if (row.rowKind === 'folder') state.selectedFolders.add(row.id);
+          else state.selected.add(row.id);
+        });
+      } else {
+        rows.forEach((row) => {
+          if (row.rowKind === 'folder') state.selectedFolders.delete(row.id);
+          else state.selected.delete(row.id);
+        });
+      }
       renderList();
     });
     document.querySelectorAll('th[data-sort]').forEach((th) => {
@@ -1055,7 +1190,7 @@
         if (state.sortKey === key) state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
         else {
           state.sortKey = key;
-          state.sortDir = key === 'addedAt' ? 'desc' : 'asc';
+          state.sortDir = key === 'mtime' ? 'desc' : 'asc';
         }
         renderList();
       });
@@ -1073,7 +1208,7 @@
       e.preventDefault();
       $('drop-mask').hidden = true;
       if (!state.unlocked) return;
-      const paths = Array.from(e.dataTransfer.files || []).map((f) => api.pathForFile(f)).filter(Boolean);
+      const paths = Array.from(e.dataTransfer.files || []).map((file) => api.pathForFile(file)).filter(Boolean);
       await uploadDropped(paths);
     });
 
@@ -1088,7 +1223,7 @@
       else setBusy(true, payload.text || '正在处理…');
     });
     api.onAutoLock(() => {
-      closeAllPreviews(false);
+      closePreview(false);
       api.status().then((status) => showAuth(status.initialized));
       toast('长时间无操作，已自动锁定。');
     });

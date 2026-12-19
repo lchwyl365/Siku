@@ -181,7 +181,7 @@ async function main() {
         path.join(SRC, '资料.pdf'),
         path.join(SRC, '旧文档.doc')
       ])};
-      const res = await window.yunshen.uploadPaths(paths, 'uncategorized', {});
+      const res = await window.yunshen.uploadPaths(paths, 'root', {});
       return res;
     })()`);
     if (!upload.ok) throw new Error('upload failed: ' + JSON.stringify(upload));
@@ -259,17 +259,27 @@ async function main() {
     const search = await cdp.evaluate(`window.yunshen.search('说明')`);
     if (!search.ok || search.files.length !== 1) throw new Error('search failed');
 
-    await cdp.evaluate(`window.yunshen.createCategory('合同')`);
+    const folderSrc = path.join(SRC, '资料夹', '子目录');
+    fs.mkdirSync(folderSrc, { recursive: true });
+    fs.writeFileSync(path.join(SRC, '资料夹', '子目录', '笔记.txt'), '文件夹笔记');
+    const folderUpload = await cdp.evaluate(`window.yunshen.uploadPaths(${JSON.stringify([path.join(SRC, '资料夹')])}, 'root', {})`);
+    if (!folderUpload.ok || !(folderUpload.results || []).some((item) => item.ok && item.file && item.file.name === '笔记.txt')) {
+      throw new Error('folder upload failed: ' + JSON.stringify(folderUpload));
+    }
+    const afterFolder = await cdp.evaluate(`window.yunshen.getState()`);
+    const note = afterFolder.state.files.find((f) => f.name === '笔记.txt');
+    if (!note || note.folderPath !== '资料夹/子目录') throw new Error('folder structure was not kept');
+
+    await cdp.evaluate(`window.yunshen.createFolder('root', '合同')`);
     const moved = await cdp.evaluate(`(async () => {
       const state = await window.yunshen.getState();
       const file = state.state.files.find(f => f.name === '文档.docx');
-      const cats = (await window.yunshen.getState()).state.categories;
-      const cat = cats.find(c => c.name === '合同');
-      return window.yunshen.move([file.id], cat.id);
+      const folder = state.state.folders.find(f => f.name === '合同');
+      return window.yunshen.move([file.id], [], folder.id);
     })()`);
     if (!moved.ok) throw new Error('move failed');
-    const catSearch = await cdp.evaluate(`window.yunshen.search('合同')`);
-    if (!catSearch.files.some((f) => f.name === '文档.docx')) throw new Error('category search failed');
+    const folderSearch = await cdp.evaluate(`window.yunshen.search('合同')`);
+    if (!folderSearch.files.some((f) => f.name === '文档.docx')) throw new Error('folder search failed');
     const allSearch = await cdp.evaluate(`window.yunshen.search('全部文件')`);
     const allPartSearch = await cdp.evaluate(`window.yunshen.search('全部')`);
     const stateAfterMove = await cdp.evaluate(`window.yunshen.getState()`);
@@ -279,12 +289,9 @@ async function main() {
     if (!allPartSearch.ok || !allPartSearch.files.some((f) => f.name === '照片.png')) {
       throw new Error('search 全部 missed 照片.png');
     }
-    const uncatSearch = await cdp.evaluate(`window.yunshen.search('未分类')`);
-    if (!uncatSearch.ok || uncatSearch.files.some((f) => f.name === '文档.docx')) {
-      throw new Error('search 未分类 incorrectly included categorized file');
-    }
-    if (!uncatSearch.files.some((f) => f.name === '照片.png')) {
-      throw new Error('search 未分类 missed uncategorized file');
+    const recent = await cdp.evaluate(`window.yunshen.getState()`);
+    if (!recent.state.files.some((f) => f.name === '说明.txt' && f.lastUsedAt)) {
+      throw new Error('preview did not record recent use');
     }
 
     await cdp.evaluate('window.yunshen.lock()');

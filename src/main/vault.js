@@ -22,11 +22,13 @@ const {
 } = require('./fsutil');
 const { getDataDir, getObjectsDir, getTempDir } = require('./layout');
 
-const UNCATEGORIZED_ID = 'uncategorized';
+const ROOT_FOLDER_ID = 'root';
 const ALL_ID = 'all';
-const CATEGORY_NAME_MAX = 32;
+const RECENT_ID = 'recent';
+const FOLDER_NAME_MAX = 80;
 const INDEX_AAD = Buffer.from('yunshen-index');
 const OBJECT_AAD_PREFIX = 'yunshen-object:';
+const ILLEGAL_NAME = /[<>:"/\\|?*\u0000-\u001f]/;
 
 function metaPath(root) {
   return path.join(getDataDir(root), 'vault.meta');
@@ -46,10 +48,8 @@ function objectPath(root, objectId) {
 
 function emptyIndex() {
   return {
-    version: 1,
-    categories: [
-      { id: UNCATEGORIZED_ID, name: '未分类', system: true }
-    ],
+    version: 2,
+    folders: [],
     files: [],
     settings: {
       autoLock: true,
@@ -106,7 +106,10 @@ function encryptIndex(masterKey, index) {
 function decryptIndex(masterKey, blob) {
   const json = decryptBuffer(masterKey, blob, INDEX_AAD);
   const index = JSON.parse(json.toString('utf8'));
-  if (!index || !Array.isArray(index.files) || !Array.isArray(index.categories)) {
+  if (!index || !Array.isArray(index.files)) {
+    throw new Error('CORRUPT');
+  }
+  if (!Array.isArray(index.folders) && !Array.isArray(index.categories)) {
     throw new Error('CORRUPT');
   }
   if (!index.settings) {
@@ -138,6 +141,81 @@ function saveIndex(root, masterKey, index) {
   writeFileAtomic(dest, blob);
 }
 
+function isoTime(value) {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toISOString();
+}
+
+function migrateIndex(index) {
+  let changed = false;
+  if (!Array.isArray(index.folders)) index.folders = [];
+  const categoryList = Array.isArray(index.categories) ? index.categories : [];
+  const needsCategoryMigration = categoryList.length > 0 || index.files.some((file) => file.categoryId);
+  if (needsCategoryMigration) {
+    const mapped = new Map();
+    for (const cat of categoryList) {
+      if (!cat || cat.system || cat.id === 'uncategorized' || cat.name === '未分类') continue;
+      const name = sanitizeEntryName(cat.name) || '文件夹';
+      let folder = index.folders.find((item) => item.id === cat.id);
+      if (!folder) {
+        folder = {
+          id: cat.id || crypto.randomUUID(),
+          name: uniqueFolderName(index, ROOT_FOLDER_ID, name),
+          parentId: ROOT_FOLDER_ID,
+          mtime: new Date().toISOString()
+        };
+        index.folders.push(folder);
+      }
+      mapped.set(cat.id, folder.id);
+    }
+    for (const file of index.files) {
+      const nextFolder = mapped.get(file.categoryId) || ROOT_FOLDER_ID;
+      if (file.folderId !== nextFolder) changed = true;
+      file.folderId = nextFolder;
+      delete file.categoryId;
+    }
+    delete index.categories;
+    index.version = 2;
+    changed = true;
+  }
+  if (index.version !== 2) {
+    index.version = 2;
+    changed = true;
+  }
+  if (index.categories) {
+    delete index.categories;
+    changed = true;
+  }
+  const folderIds = new Set(index.folders.map((folder) => folder.id));
+  for (const folder of index.folders) {
+    if (!folder.parentId || (folder.parentId !== ROOT_FOLDER_ID && !folderIds.has(folder.parentId))) {
+      folder.parentId = ROOT_FOLDER_ID;
+      changed = true;
+    }
+    if (!folder.mtime) {
+      folder.mtime = new Date().toISOString();
+      changed = true;
+    }
+  }
+  for (const file of index.files) {
+    if (!file.folderId || (file.folderId !== ROOT_FOLDER_ID && !folderIds.has(file.folderId))) {
+      file.folderId = ROOT_FOLDER_ID;
+      changed = true;
+    }
+    if (!file.mtime) {
+      file.mtime = isoTime(file.addedAt) || new Date().toISOString();
+      changed = true;
+    }
+    if (file.categoryId) {
+      delete file.categoryId;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function loadIndex(root, masterKey) {
   const found = readIndexBlob(root);
   if (!found) {
@@ -145,24 +223,30 @@ function loadIndex(root, masterKey) {
     saveIndex(root, masterKey, index);
     return index;
   }
+  let index;
   try {
-    return decryptIndex(masterKey, found.blob);
+    index = decryptIndex(masterKey, found.blob);
   } catch (primaryErr) {
     if (exists(indexBakPath(root))) {
       try {
         const bakBlob = fs.readFileSync(indexBakPath(root));
-        const index = decryptIndex(masterKey, bakBlob);
+        index = decryptIndex(masterKey, bakBlob);
         writeFileAtomic(indexPath(root), bakBlob);
-        return index;
       } catch {
-        // fall through
+        index = null;
       }
     }
-    const err = new Error('加密索引损坏，无法打开仓库。可能是数据损坏，而不是密码错误。');
-    err.code = 'INDEX_CORRUPT';
-    err.cause = primaryErr;
-    throw err;
+    if (!index) {
+      const err = new Error('加密索引损坏，无法打开仓库。可能是数据损坏，而不是密码错误。');
+      err.code = 'INDEX_CORRUPT';
+      err.cause = primaryErr;
+      throw err;
+    }
   }
+  if (migrateIndex(index)) {
+    saveIndex(root, masterKey, index);
+  }
+  return index;
 }
 
 function validatePassword(password) {
@@ -271,91 +355,164 @@ function changePassword(root, masterKey, currentPassword, newPassword, confirm) 
   return next;
 }
 
-function categoryById(index, id) {
-  return index.categories.find((c) => c.id === id) || null;
+function folderById(index, id) {
+  if (!id || id === ROOT_FOLDER_ID) return null;
+  return index.folders.find((folder) => folder.id === id) || null;
 }
 
-function categoryName(index, id) {
-  const cat = categoryById(index, id);
-  return cat ? cat.name : '未分类';
+function resolveFolderId(index, folderId) {
+  if (!folderId || folderId === ROOT_FOLDER_ID || folderId === ALL_ID || folderId === RECENT_ID) {
+    return ROOT_FOLDER_ID;
+  }
+  return folderById(index, folderId) ? folderId : ROOT_FOLDER_ID;
 }
 
-function normalizeCategoryName(name) {
+function folderPath(index, folderId) {
+  const names = [];
+  let current = folderId;
+  const seen = new Set();
+  while (current && current !== ROOT_FOLDER_ID && !seen.has(current)) {
+    seen.add(current);
+    const folder = folderById(index, current);
+    if (!folder) break;
+    names.unshift(folder.name);
+    current = folder.parentId;
+  }
+  return names.join('/');
+}
+
+function childFolders(index, parentId) {
+  const parent = resolveFolderId(index, parentId);
+  return index.folders.filter((folder) => folder.parentId === parent);
+}
+
+function descendantFolderIds(index, folderId) {
+  const ids = new Set([folderId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const folder of index.folders) {
+      if (ids.has(folder.parentId) && !ids.has(folder.id)) {
+        ids.add(folder.id);
+        grew = true;
+      }
+    }
+  }
+  return ids;
+}
+
+function sanitizeEntryName(name) {
+  const base = path.basename(String(name || '')).replace(ILLEGAL_NAME, '_').trim();
+  if (!base || base === '.' || base === '..') return '';
+  return base.slice(0, FOLDER_NAME_MAX);
+}
+
+function normalizeFolderName(name) {
   return String(name || '').trim();
 }
 
-function assertCategoryName(index, name, exceptId) {
-  const trimmed = normalizeCategoryName(name);
-  if (!trimmed) {
-    const err = new Error('分类名称不能为空。');
-    err.code = 'INVALID_CATEGORY';
-    throw err;
-  }
-  if (trimmed.length > CATEGORY_NAME_MAX) {
-    const err = new Error('分类名称不能超过 32 个字符。');
-    err.code = 'INVALID_CATEGORY';
-    throw err;
-  }
-  if (trimmed === '全部文件' || trimmed === '未分类') {
-    const err = new Error('不能使用系统分类名称。');
-    err.code = 'INVALID_CATEGORY';
-    throw err;
-  }
-  const dup = index.categories.find(
-    (c) => c.name === trimmed && c.id !== exceptId
+function siblingNameTaken(index, parentId, name, exceptFolderId, exceptFileId) {
+  const parent = resolveFolderId(index, parentId);
+  const folderHit = index.folders.some(
+    (folder) => folder.parentId === parent && folder.name === name && folder.id !== exceptFolderId
   );
-  if (dup) {
-    const err = new Error('分类名称已存在。');
-    err.code = 'INVALID_CATEGORY';
+  const fileHit = index.files.some(
+    (file) => file.folderId === parent && (file.name === name || file.originalName === name) && file.id !== exceptFileId
+  );
+  return folderHit || fileHit;
+}
+
+function assertFolderName(index, parentId, name, exceptId) {
+  const trimmed = normalizeFolderName(name);
+  if (!trimmed) {
+    const err = new Error('文件夹名称不能为空。');
+    err.code = 'INVALID_FOLDER';
+    throw err;
+  }
+  if (trimmed.length > FOLDER_NAME_MAX) {
+    const err = new Error('文件夹名称不能超过 80 个字符。');
+    err.code = 'INVALID_FOLDER';
+    throw err;
+  }
+  if (ILLEGAL_NAME.test(trimmed) || trimmed === '.' || trimmed === '..') {
+    const err = new Error('文件夹名称包含不能使用的字符。');
+    err.code = 'INVALID_FOLDER';
+    throw err;
+  }
+  if (trimmed === '全部文件' || trimmed === '最近') {
+    const err = new Error('不能使用这个文件夹名称。');
+    err.code = 'INVALID_FOLDER';
+    throw err;
+  }
+  if (siblingNameTaken(index, parentId, trimmed, exceptId, null)) {
+    const err = new Error('同一位置已有同名文件或文件夹。');
+    err.code = 'INVALID_FOLDER';
     throw err;
   }
   return trimmed;
 }
 
-function createCategory(index, name) {
-  const trimmed = assertCategoryName(index, name);
-  const cat = { id: crypto.randomUUID(), name: trimmed, system: false };
-  index.categories.push(cat);
-  return cat;
-}
-
-function renameCategory(index, id, name) {
-  const cat = categoryById(index, id);
-  if (!cat || cat.system) {
-    const err = new Error('不能重命名该分类。');
-    err.code = 'INVALID_CATEGORY';
-    throw err;
-  }
-  cat.name = assertCategoryName(index, name, id);
-  return cat;
-}
-
-function deleteCategory(index, id) {
-  const cat = categoryById(index, id);
-  if (!cat || cat.system || cat.id === UNCATEGORIZED_ID) {
-    const err = new Error('系统分类不能删除。');
-    err.code = 'INVALID_CATEGORY';
-    throw err;
-  }
-  let moved = 0;
-  for (const file of index.files) {
-    if (file.categoryId === id) {
-      file.categoryId = UNCATEGORIZED_ID;
-      moved += 1;
-    }
-  }
-  index.categories = index.categories.filter((c) => c.id !== id);
-  return { moved };
-}
-
-function uniqueDisplayName(index, originalName) {
-  const names = new Set(index.files.map((f) => f.name));
-  if (!names.has(originalName)) return originalName;
-  const ext = path.extname(originalName);
-  const base = originalName.slice(0, originalName.length - ext.length);
+function uniqueFolderName(index, parentId, name) {
+  const base = sanitizeEntryName(name) || '文件夹';
+  if (!siblingNameTaken(index, parentId, base, null, null)) return base;
   let i = 2;
-  while (names.has(`${base} (${i})${ext}`)) i += 1;
+  while (siblingNameTaken(index, parentId, `${base} (${i})`, null, null)) i += 1;
+  return `${base} (${i})`;
+}
+
+function uniqueDisplayName(index, folderId, originalName) {
+  const parent = resolveFolderId(index, folderId);
+  if (!siblingNameTaken(index, parent, originalName, null, null)) return originalName;
+  const ext = path.extname(originalName);
+  const base = originalName.slice(0, originalName.length - ext.length) || originalName;
+  let i = 2;
+  while (siblingNameTaken(index, parent, `${base} (${i})${ext}`, null, null)) i += 1;
   return `${base} (${i})${ext}`;
+}
+
+function createFolder(index, parentId, name) {
+  const parent = resolveFolderId(index, parentId);
+  if (parentId && parentId !== ROOT_FOLDER_ID && parentId !== ALL_ID && parentId !== RECENT_ID && !folderById(index, parentId)) {
+    const err = new Error('目标文件夹不存在。');
+    err.code = 'INVALID_FOLDER';
+    throw err;
+  }
+  const trimmed = assertFolderName(index, parent, name);
+  const folder = {
+    id: crypto.randomUUID(),
+    name: trimmed,
+    parentId: parent,
+    mtime: new Date().toISOString()
+  };
+  index.folders.push(folder);
+  return folder;
+}
+
+function ensureFolder(index, parentId, name) {
+  const parent = resolveFolderId(index, parentId);
+  const safe = sanitizeEntryName(name) || '文件夹';
+  const existing = index.folders.find((folder) => folder.parentId === parent && folder.name === safe);
+  if (existing) return existing;
+  const folder = {
+    id: crypto.randomUUID(),
+    name: siblingNameTaken(index, parent, safe, null, null) ? uniqueFolderName(index, parent, safe) : safe,
+    parentId: parent,
+    mtime: new Date().toISOString()
+  };
+  index.folders.push(folder);
+  return folder;
+}
+
+function renameFolder(index, id, name) {
+  const folder = folderById(index, id);
+  if (!folder) {
+    const err = new Error('文件夹不存在。');
+    err.code = 'INVALID_FOLDER';
+    throw err;
+  }
+  folder.name = assertFolderName(index, folder.parentId, name, id);
+  folder.mtime = new Date().toISOString();
+  return folder;
 }
 
 function fileExt(name) {
@@ -368,43 +525,63 @@ function typeLabel(ext) {
   return ext.replace(/^\./, '').toUpperCase();
 }
 
+function fileKind(ext) {
+  const value = String(ext || '').toLowerCase();
+  if (value === '.doc' || value === '.docx') return 'word';
+  if (value === '.xls' || value === '.xlsx') return 'excel';
+  if (value === '.ppt' || value === '.pptx') return 'ppt';
+  if (value === '.pdf') return 'pdf';
+  if (['.txt', '.md', '.sql', '.js', '.java', '.json', '.csv', '.log', '.xml'].includes(value)) return 'text';
+  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'].includes(value)) return 'image';
+  return 'file';
+}
+
 function publicFile(index, file) {
+  const folderId = file.folderId || ROOT_FOLDER_ID;
   return {
     id: file.id,
     name: file.name,
-    categoryId: file.categoryId,
-    categoryName: categoryName(index, file.categoryId),
+    folderId,
+    folderPath: folderPath(index, folderId),
     ext: file.ext,
     type: typeLabel(file.ext),
+    kind: fileKind(file.ext),
     size: file.size,
-    addedAt: file.addedAt
+    mtime: file.mtime || file.addedAt || '',
+    lastUsedAt: file.lastUsedAt || '',
+    addedAt: file.addedAt || ''
+  };
+}
+
+function publicFolder(index, folder) {
+  const nested = descendantFolderIds(index, folder.id);
+  const count = index.files.filter((file) => nested.has(file.folderId)).length;
+  return {
+    id: folder.id,
+    name: folder.name,
+    parentId: folder.parentId || ROOT_FOLDER_ID,
+    path: folderPath(index, folder.id),
+    mtime: folder.mtime || '',
+    count
   };
 }
 
 function publicState(index) {
-  const counts = {};
-  for (const cat of index.categories) counts[cat.id] = 0;
-  for (const file of index.files) {
-    counts[file.categoryId] = (counts[file.categoryId] || 0) + 1;
-  }
+  migrateIndex(index);
   return {
-    categories: index.categories.map((c) => ({
-      id: c.id,
-      name: c.name,
-      system: !!c.system,
-      count: counts[c.id] || 0
-    })),
-    files: index.files.map((f) => publicFile(index, f)),
+    folders: index.folders.map((folder) => publicFolder(index, folder)),
+    files: index.files.map((file) => publicFile(index, file)),
     settings: {
       autoLock: index.settings.autoLock !== false,
       autoLockMinutes: index.settings.autoLockMinutes || 15
     },
-    total: index.files.length
+    total: index.files.length,
+    rootId: ROOT_FOLDER_ID
   };
 }
 
 function findFile(index, id) {
-  return index.files.find((f) => f.id === id) || null;
+  return index.files.find((file) => file.id === id) || null;
 }
 
 function ensureSpace(root, needed) {
@@ -474,10 +651,29 @@ function readObject(root, masterKey, file) {
   }
 }
 
-function addFileFromPath(root, masterKey, index, filePath, categoryId, duplicateMode) {
-  const stat = fs.statSync(filePath);
+function fileDuplicate(index, folderId, originalName) {
+  const parent = resolveFolderId(index, folderId);
+  return index.files.some(
+    (file) => file.folderId === parent && (file.name === originalName || file.originalName === originalName)
+  ) || index.folders.some((folder) => folder.parentId === parent && folder.name === originalName);
+}
+
+function addFileFromPath(root, masterKey, index, filePath, folderId, duplicateMode) {
+  let stat;
+  try {
+    stat = fs.lstatSync(filePath);
+  } catch {
+    const err = new Error('无法读取文件：' + path.basename(filePath));
+    err.code = 'UNREADABLE';
+    throw err;
+  }
+  if (stat.isSymbolicLink()) {
+    const err = new Error('不支持符号链接。');
+    err.code = 'UNREADABLE';
+    throw err;
+  }
   if (stat.isDirectory()) {
-    const err = new Error('首版不支持文件夹上传，请改为选择文件。');
+    const err = new Error('这是文件夹，请使用文件夹上传。');
     err.code = 'IS_DIRECTORY';
     throw err;
   }
@@ -486,8 +682,9 @@ function addFileFromPath(root, masterKey, index, filePath, categoryId, duplicate
     err.code = 'UNREADABLE';
     throw err;
   }
-  const originalName = path.basename(filePath);
-  const existsSame = index.files.some((f) => f.name === originalName || f.originalName === originalName);
+  const parent = resolveFolderId(index, folderId);
+  const originalName = sanitizeEntryName(path.basename(filePath)) || path.basename(filePath);
+  const existsSame = fileDuplicate(index, parent, originalName);
   let displayName = originalName;
   if (existsSame) {
     if (duplicateMode === 'cancel') {
@@ -501,10 +698,8 @@ function addFileFromPath(root, masterKey, index, filePath, categoryId, duplicate
       err.fileName = originalName;
       throw err;
     }
-    displayName = uniqueDisplayName(index, originalName);
+    displayName = uniqueDisplayName(index, parent, originalName);
   }
-  let catId = categoryId && categoryById(index, categoryId) ? categoryId : UNCATEGORIZED_ID;
-  if (catId === ALL_ID) catId = UNCATEGORIZED_ID;
   let plain;
   try {
     plain = fs.readFileSync(filePath);
@@ -516,14 +711,17 @@ function addFileFromPath(root, masterKey, index, filePath, categoryId, duplicate
   const id = crypto.randomUUID();
   const objectId = crypto.randomUUID();
   storeObject(root, masterKey, objectId, plain);
+  const now = new Date().toISOString();
   const record = {
     id,
     name: displayName,
     originalName,
-    categoryId: catId,
+    folderId: parent,
     ext: fileExt(displayName),
     size: plain.length,
-    addedAt: new Date().toISOString(),
+    addedAt: now,
+    mtime: isoTime(stat.mtime) || now,
+    lastUsedAt: '',
     objectId,
     compression: ALG_DEFLATE,
     sha256: crypto.createHash('sha256').update(plain).digest('hex')
@@ -532,29 +730,210 @@ function addFileFromPath(root, masterKey, index, filePath, categoryId, duplicate
   try {
     saveIndex(root, masterKey, index);
   } catch (err) {
-    index.files = index.files.filter((f) => f.id !== id);
+    index.files = index.files.filter((file) => file.id !== id);
     try { fs.unlinkSync(objectPath(root, objectId)); } catch {}
     throw mapWriteError(err);
   }
   return publicFile(index, record);
 }
 
-function moveFiles(index, ids, categoryId) {
-  if (categoryId !== UNCATEGORIZED_ID && !categoryById(index, categoryId)) {
-    const err = new Error('目标分类不存在。');
-    err.code = 'INVALID_CATEGORY';
+function listImportEntries(srcPath) {
+  const entries = [];
+  const stack = [srcPath];
+  while (stack.length) {
+    const current = stack.pop();
+    let stat;
+    try {
+      stat = fs.lstatSync(current);
+    } catch {
+      entries.push({ path: current, kind: 'missing', name: path.basename(current) });
+      continue;
+    }
+    if (stat.isSymbolicLink()) {
+      entries.push({ path: current, kind: 'symlink', name: path.basename(current) });
+      continue;
+    }
+    if (stat.isFile()) {
+      entries.push({ path: current, kind: 'file', name: path.basename(current) });
+      continue;
+    }
+    if (!stat.isDirectory()) {
+      entries.push({ path: current, kind: 'other', name: path.basename(current) });
+      continue;
+    }
+    entries.push({ path: current, kind: 'directory', name: path.basename(current) });
+    let children = [];
+    try {
+      children = fs.readdirSync(current);
+    } catch {
+      entries.push({ path: current, kind: 'unreadable', name: path.basename(current) });
+      continue;
+    }
+    for (const child of children) stack.push(path.join(current, child));
+  }
+  return entries;
+}
+
+function importPath(root, masterKey, index, srcPath, folderId, options) {
+  const opts = options || {};
+  const decisions = opts.decisions || {};
+  const results = [];
+  const duplicates = [];
+  const parent = resolveFolderId(index, folderId);
+  let stat;
+  try {
+    stat = fs.lstatSync(srcPath);
+  } catch {
+    return {
+      results: [{ path: srcPath, ok: false, message: '无法读取文件。' }],
+      duplicates
+    };
+  }
+  if (stat.isSymbolicLink()) {
+    return {
+      results: [{ path: srcPath, ok: false, message: '不支持符号链接。' }],
+      duplicates
+    };
+  }
+  if (stat.isFile()) {
+    const base = sanitizeEntryName(path.basename(srcPath)) || path.basename(srcPath);
+    const same = fileDuplicate(index, parent, base);
+    const decision = decisions[srcPath] || decisions[base];
+    if (same && !decision && opts.deferDuplicates) {
+      duplicates.push({ path: srcPath, name: base, folderId: parent });
+      return { results, duplicates };
+    }
+    if (same && decision === 'cancel') {
+      results.push({ path: srcPath, ok: false, code: 'DUPLICATE_CANCEL', message: '已取消本次上传。' });
+      return { results, duplicates };
+    }
+    try {
+      const added = addFileFromPath(root, masterKey, index, srcPath, parent, same ? 'keep' : undefined);
+      results.push({ path: srcPath, ok: true, file: added });
+    } catch (err) {
+      results.push({ path: srcPath, ok: false, code: err.code, message: err.message || '上传失败。' });
+    }
+    return { results, duplicates };
+  }
+  if (!stat.isDirectory()) {
+    return {
+      results: [{ path: srcPath, ok: false, message: '无法读取该路径。' }],
+      duplicates
+    };
+  }
+
+  const folderMap = new Map();
+  const top = ensureFolder(index, parent, path.basename(srcPath));
+  folderMap.set(path.resolve(srcPath), top.id);
+  const createdFolders = [top];
+  const entries = listImportEntries(srcPath).filter((entry) => entry.path !== srcPath);
+  entries.sort((a, b) => a.path.length - b.path.length);
+  for (const entry of entries) {
+    if (entry.kind === 'symlink') {
+      results.push({ path: entry.path, ok: false, message: '已跳过符号链接：' + entry.name });
+      continue;
+    }
+    if (entry.kind !== 'directory' && entry.kind !== 'file') {
+      if (entry.kind === 'missing' || entry.kind === 'unreadable' || entry.kind === 'other') {
+        results.push({ path: entry.path, ok: false, message: '无法读取：' + entry.name });
+      }
+      continue;
+    }
+    const parentPath = path.resolve(path.dirname(entry.path));
+    const parentFolderId = folderMap.get(parentPath);
+    if (!parentFolderId) continue;
+    if (entry.kind === 'directory') {
+      const folder = ensureFolder(index, parentFolderId, entry.name);
+      folderMap.set(path.resolve(entry.path), folder.id);
+      createdFolders.push(folder);
+      continue;
+    }
+    const destFolder = parentFolderId;
+    const base = sanitizeEntryName(entry.name) || entry.name;
+    const same = fileDuplicate(index, destFolder, base);
+    const decision = decisions[entry.path] || decisions[base];
+    if (opts.onlyPaths && !opts.onlyPaths.has(entry.path)) continue;
+    if (same && !decision && opts.deferDuplicates) {
+      duplicates.push({ path: entry.path, name: base, folderId: destFolder });
+      continue;
+    }
+    if (same && decision === 'cancel') {
+      results.push({ path: entry.path, ok: false, code: 'DUPLICATE_CANCEL', message: '已取消本次上传。' });
+      continue;
+    }
+    if (typeof opts.onFile === 'function') opts.onFile(entry);
+    try {
+      const added = addFileFromPath(
+        root,
+        masterKey,
+        index,
+        entry.path,
+        destFolder,
+        same ? 'keep' : undefined
+      );
+      results.push({ path: entry.path, ok: true, file: added });
+    } catch (err) {
+      results.push({ path: entry.path, ok: false, code: err.code, message: err.message || '上传失败。' });
+    }
+  }
+  if (!results.some((item) => item.ok) && !duplicates.length && !entries.some((entry) => entry.kind === 'file')) {
+    results.push({ path: srcPath, ok: true, folder: publicFolder(index, top), empty: true });
+  } else {
+    results.push({ path: srcPath, ok: true, folder: publicFolder(index, top) });
+  }
+  try {
+    saveIndex(root, masterKey, index);
+  } catch (err) {
+    throw mapWriteError(err);
+  }
+  return { results, duplicates, folders: createdFolders.map((folder) => publicFolder(index, folder)) };
+}
+
+function moveItems(index, fileIds, folderIds, targetFolderId) {
+  const target = resolveFolderId(index, targetFolderId);
+  if (targetFolderId && targetFolderId !== ROOT_FOLDER_ID && targetFolderId !== ALL_ID && !folderById(index, targetFolderId)) {
+    const err = new Error('目标文件夹不存在。');
+    err.code = 'INVALID_FOLDER';
     throw err;
   }
-  const set = new Set(ids);
+  const movingFolders = new Set(folderIds || []);
+  for (const folderId of movingFolders) {
+    const folder = folderById(index, folderId);
+    if (!folder) {
+      const err = new Error('文件夹不存在。');
+      err.code = 'INVALID_FOLDER';
+      throw err;
+    }
+    if (folderId === target || descendantFolderIds(index, folderId).has(target)) {
+      const err = new Error('不能把文件夹移动到它自己或它的子文件夹中。');
+      err.code = 'INVALID_FOLDER';
+      throw err;
+    }
+  }
+  for (const folderId of movingFolders) {
+    const folder = folderById(index, folderId);
+    if (folder.parentId === target) continue;
+    if (siblingNameTaken(index, target, folder.name, folder.id, null)) {
+      folder.name = uniqueFolderName(index, target, folder.name);
+    }
+    folder.parentId = target;
+    folder.mtime = new Date().toISOString();
+  }
+  const movingFiles = new Set(fileIds || []);
   for (const file of index.files) {
-    if (set.has(file.id)) file.categoryId = categoryId;
+    if (!movingFiles.has(file.id)) continue;
+    if (file.folderId === target) continue;
+    if (siblingNameTaken(index, target, file.name, null, file.id)) {
+      file.name = uniqueDisplayName(index, target, file.name);
+    }
+    file.folderId = target;
   }
 }
 
 function deleteFiles(root, masterKey, index, ids) {
   const set = new Set(ids);
-  const removing = index.files.filter((f) => set.has(f.id));
-  index.files = index.files.filter((f) => !set.has(f.id));
+  const removing = index.files.filter((file) => set.has(file.id));
+  index.files = index.files.filter((file) => !set.has(file.id));
   saveIndex(root, masterKey, index);
   for (const file of removing) {
     try {
@@ -567,8 +946,70 @@ function deleteFiles(root, masterKey, index, ids) {
   return removing.length;
 }
 
+function deleteFolders(root, masterKey, index, folderIds) {
+  const removeFolders = new Set();
+  for (const id of folderIds || []) {
+    if (!folderById(index, id)) continue;
+    for (const nested of descendantFolderIds(index, id)) removeFolders.add(nested);
+  }
+  const fileIds = index.files.filter((file) => removeFolders.has(file.folderId)).map((file) => file.id);
+  const removedFiles = deleteFiles(root, masterKey, index, fileIds);
+  index.folders = index.folders.filter((folder) => !removeFolders.has(folder.id));
+  saveIndex(root, masterKey, index);
+  return { folders: removeFolders.size, files: removedFiles };
+}
+
+function markUsed(index, ids) {
+  const set = new Set(ids || []);
+  const now = new Date().toISOString();
+  let changed = false;
+  for (const file of index.files) {
+    if (!set.has(file.id)) continue;
+    file.lastUsedAt = now;
+    changed = true;
+  }
+  return changed;
+}
+
+function collectDownloadItems(index, fileIds, folderIds) {
+  const items = [];
+  const seen = new Set();
+  for (const id of fileIds || []) {
+    const file = findFile(index, id);
+    if (!file || seen.has(file.id)) continue;
+    seen.add(file.id);
+    items.push({ file, relativeDir: '' });
+  }
+  for (const folderId of folderIds || []) {
+    const folder = folderById(index, folderId);
+    if (!folder) continue;
+    const nested = descendantFolderIds(index, folderId);
+    for (const file of index.files) {
+      if (!nested.has(file.folderId) || seen.has(file.id)) continue;
+      seen.add(file.id);
+      const full = folderPath(index, file.folderId);
+      const prefix = folderPath(index, folder.parentId);
+      let relative = full;
+      if (prefix && full.startsWith(prefix + '/')) relative = full.slice(prefix.length + 1);
+      items.push({ file, relativeDir: relative });
+    }
+    if (!index.files.some((file) => nested.has(file.folderId))) {
+      items.push({ file: null, relativeDir: folder.name, emptyFolder: true, name: folder.name });
+    }
+  }
+  return items;
+}
+
 function safeDownloadName(name) {
   return path.basename(name).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+}
+
+function safeRelativeDir(relativeDir) {
+  return String(relativeDir || '')
+    .split('/')
+    .filter(Boolean)
+    .map((part) => safeDownloadName(part))
+    .join(path.sep);
 }
 
 function uniquePath(dir, name) {
@@ -586,6 +1027,7 @@ function uniquePath(dir, name) {
 function writeDownload(destPath, plain) {
   const tmp = destPath + '.yunshen-part';
   try {
+    ensureDir(path.dirname(destPath));
     writeFileAtomic(tmp, plain);
     if (exists(destPath)) fs.unlinkSync(destPath);
     fs.renameSync(tmp, destPath);
@@ -598,30 +1040,29 @@ function writeDownload(destPath, plain) {
 
 const ALL_FILES_NAME = '全部文件';
 
-function categoryNameMatches(name, keyword, lowerKeyword) {
+function nameMatches(name, keyword, lowerKeyword) {
   const text = String(name || '');
   return text.toLowerCase().includes(lowerKeyword) || text.includes(keyword);
 }
 
 function searchFiles(index, keyword) {
   const q = String(keyword || '').trim();
-  if (!q) return index.files.map((f) => publicFile(index, f));
+  if (!q) return index.files.map((file) => publicFile(index, file));
   const lower = q.toLowerCase();
-  // 「全部文件」是系统分类，不写入索引分类表，但名称匹配时覆盖仓库内全部已入库文件。
-  if (categoryNameMatches(ALL_FILES_NAME, q, lower)) {
-    return index.files.map((f) => publicFile(index, f));
+  if (nameMatches(ALL_FILES_NAME, q, lower)) {
+    return index.files.map((file) => publicFile(index, file));
   }
-  const matchedCats = new Set(
-    index.categories
-      .filter((c) => categoryNameMatches(c.name, q, lower))
-      .map((c) => c.id)
-  );
+  const matchedFolders = new Set();
+  for (const folder of index.folders) {
+    if (!nameMatches(folder.name, q, lower)) continue;
+    for (const id of descendantFolderIds(index, folder.id)) matchedFolders.add(id);
+  }
   return index.files
-    .filter((f) => {
-      const nameHit = f.name.toLowerCase().includes(lower) || f.name.includes(q);
-      return nameHit || matchedCats.has(f.categoryId);
+    .filter((file) => {
+      const nameHit = file.name.toLowerCase().includes(lower) || file.name.includes(q);
+      return nameHit || matchedFolders.has(file.folderId);
     })
-    .map((f) => publicFile(index, f));
+    .map((file) => publicFile(index, file));
 }
 
 function wipeTemp(root) {
@@ -637,9 +1078,10 @@ function prepareTemp(root) {
 }
 
 module.exports = {
-  UNCATEGORIZED_ID,
+  ROOT_FOLDER_ID,
   ALL_ID,
-  CATEGORY_NAME_MAX,
+  RECENT_ID,
+  FOLDER_NAME_MAX,
   emptyIndex,
   isInitialized,
   setupVault,
@@ -647,23 +1089,32 @@ module.exports = {
   changePassword,
   saveIndex,
   loadIndex,
+  migrateIndex,
   publicState,
   publicFile,
+  publicFolder,
   findFile,
+  folderById,
+  resolveFolderId,
   addFileFromPath,
+  importPath,
+  listImportEntries,
   readObject,
-  moveFiles,
+  moveItems,
   deleteFiles,
-  createCategory,
-  renameCategory,
-  deleteCategory,
-  categoryById,
+  deleteFolders,
+  createFolder,
+  renameFolder,
+  markUsed,
+  collectDownloadItems,
   searchFiles,
   safeDownloadName,
+  safeRelativeDir,
   uniquePath,
   writeDownload,
   wipeTemp,
   prepareTemp,
   validatePassword,
-  objectPath
+  objectPath,
+  fileKind
 };

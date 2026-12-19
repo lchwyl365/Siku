@@ -67,18 +67,14 @@
     </div>
 
     <div id="app-view" class="app-view" hidden>
-      <div id="tab-bar" class="tab-bar" role="tablist">
-        <button id="tab-files" class="tab active" type="button" role="tab" data-tab="files" aria-selected="true">全部文件</button>
-        <div id="preview-tabs" class="preview-tabs"></div>
-      </div>
       <div class="app-body">
       <aside class="sidebar">
         <div class="side-brand">四库</div>
-        <button id="nav-all" class="nav-item active" data-cat="all">全部文件 <span id="count-all" class="count">0</span></button>
-        <button id="nav-uncat" class="nav-item" data-cat="uncategorized">未分类 <span id="count-uncat" class="count">0</span></button>
-        <div class="side-label">分类</div>
-        <div id="cat-list" class="cat-list"></div>
-        <button id="btn-new-cat" class="ghost wide">＋ 新建分类</button>
+        <button id="nav-recent" class="nav-item" data-view="recent">最近 <span id="count-recent" class="count">0</span></button>
+        <button id="nav-all" class="nav-item active" data-view="all">全部文件 <span id="count-all" class="count">0</span></button>
+        <div class="side-label">文件夹</div>
+        <div id="folder-list" class="cat-list"></div>
+        <button id="btn-new-folder" class="ghost wide">＋ 新建文件夹</button>
         <div class="side-bottom">
           <div id="usage-box" class="usage-box">
             <div>仓库 <strong id="usage-vault">计算中…</strong></div>
@@ -96,9 +92,11 @@
           </div>
           <div class="actions">
             <button id="btn-upload" class="primary">上传</button>
+            <button id="btn-upload-folder">上传文件夹</button>
+            <button id="btn-new-folder-main">新建文件夹</button>
             <button id="btn-download">下载</button>
             <button id="btn-delete">删除</button>
-            <button id="btn-move">移动到分类</button>
+            <button id="btn-move">移动到</button>
             <div class="more">
               <button id="btn-more">更多</button>
               <div id="more-menu" class="menu" hidden>
@@ -118,41 +116,57 @@
           </div>
         </header>
 
-        <div id="list-pane" class="list-pane">
-          <div class="list-head">
-            <div>
-              <h1 id="scope-title">全部文件</h1>
-              <span id="scope-count" class="muted"></span>
+        <div class="workspace">
+          <div id="list-pane" class="list-pane">
+            <div class="list-head">
+              <div>
+                <h1 id="scope-title">全部文件</h1>
+                <span id="scope-count" class="muted"></span>
+              </div>
+              <div id="breadcrumb" class="breadcrumb"></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="col-check"><input id="chk-all" type="checkbox" /></th>
+                    <th data-sort="name">文件名</th>
+                    <th data-sort="type">类型</th>
+                    <th data-sort="size">大小</th>
+                    <th data-sort="mtime">修改时间</th>
+                  </tr>
+                </thead>
+                <tbody id="file-body"></tbody>
+              </table>
+              <div id="empty" class="empty" hidden>
+                <p id="empty-text">还没有文件</p>
+                <button id="btn-empty-upload" class="primary">上传文件</button>
+              </div>
             </div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th class="col-check"><input id="chk-all" type="checkbox" /></th>
-                  <th data-sort="name">文件名</th>
-                  <th data-sort="category">分类</th>
-                  <th data-sort="type">类型</th>
-                  <th data-sort="size">大小</th>
-                  <th data-sort="addedAt">入库时间</th>
-                </tr>
-              </thead>
-              <tbody id="file-body"></tbody>
-            </table>
-            <div id="empty" class="empty" hidden>
-              <p id="empty-text">还没有文件</p>
-              <button id="btn-empty-upload" class="primary">上传文件</button>
-            </div>
-          </div>
-        </div>
 
-        <div id="preview-stack" class="preview-stack"></div>
+          <aside id="preview-pane" class="preview-pane" hidden>
+            <div class="preview-bar">
+              <strong id="preview-title" class="preview-title"></strong>
+              <div class="preview-tools">
+                <button type="button" id="btn-zoom-out" hidden>缩小</button>
+                <button type="button" id="btn-zoom-in" hidden>放大</button>
+                <button type="button" id="btn-prev-page" hidden>上一页</button>
+                <span id="page-label" class="page-label" hidden></span>
+                <button type="button" id="btn-next-page" hidden>下一页</button>
+                <button type="button" id="btn-preview-download" class="primary">下载</button>
+                <button type="button" id="btn-preview-close">关闭</button>
+              </div>
+            </div>
+            <div id="preview-body" class="preview-body"></div>
+          </aside>
+        </div>
       </section>
       </div>
     </div>
   </div>
 
-  <div id="drop-mask" class="drop-mask" hidden>松开以上传文件</div>
+  <div id="drop-mask" class="drop-mask" hidden>松开以上传文件或文件夹</div>
   <div id="toast" class="toast" hidden></div>
   <div id="busy" class="busy" hidden>
     <div class="busy-card">

@@ -48,9 +48,9 @@ describe('vault crypto and files', () => {
     const textPath = writeSample(srcDir, '说明.txt', '云深本地加密测试\n第二行');
     const emptyPath = writeSample(srcDir, 'empty.txt', '');
     const imgPath = writeSample(srcDir, '照片.png', png1x1());
-    vault.addFileFromPath(root, masterKey, index, textPath, 'uncategorized');
-    vault.addFileFromPath(root, masterKey, index, emptyPath, 'uncategorized');
-    vault.addFileFromPath(root, masterKey, index, imgPath, 'uncategorized');
+    vault.addFileFromPath(root, masterKey, index, textPath, 'root');
+    vault.addFileFromPath(root, masterKey, index, emptyPath, 'root');
+    vault.addFileFromPath(root, masterKey, index, imgPath, 'root');
 
     const objects = fs.readdirSync(path.join(root, 'data', 'objects'));
     assert.equal(objects.length, 3);
@@ -66,6 +66,8 @@ describe('vault crypto and files', () => {
     assert.equal(indexBlob.includes(Buffer.from('未分类')), false);
 
     const textFile = index.files.find((f) => f.name === '说明.txt');
+    const sourceStat = fs.statSync(textPath);
+    assert.equal(new Date(textFile.mtime).getTime(), sourceStat.mtime.getTime());
     const restored = vault.readObject(root, masterKey, textFile);
     assert.equal(restored.toString('utf8'), '云深本地加密测试\n第二行');
     const emptyFile = index.files.find((f) => f.name === 'empty.txt');
@@ -78,25 +80,25 @@ describe('vault crypto and files', () => {
     const srcDir = makeRoot();
     const again = writeSample(srcDir, '说明.txt', '另一份内容');
     assert.throws(
-      () => vault.addFileFromPath(root, masterKey, index, again, 'uncategorized'),
+      () => vault.addFileFromPath(root, masterKey, index, again, 'root'),
       (err) => err.code === 'DUPLICATE'
     );
-    vault.addFileFromPath(root, masterKey, index, again, 'uncategorized', 'keep');
+    vault.addFileFromPath(root, masterKey, index, again, 'root', 'keep');
     const names = index.files.filter((f) => f.originalName === '说明.txt').map((f) => f.name);
     assert.equal(names.includes('说明.txt'), true);
     assert.equal(names.includes('说明 (2).txt'), true);
     fs.rmSync(srcDir, { recursive: true, force: true });
   });
 
-  it('creates categories, moves files, searches by name and category', () => {
-    const cat = vault.createCategory(index, '合同');
+  it('creates folders, moves files, and searches by file or folder name', () => {
+    const folder = vault.createFolder(index, 'root', '合同');
     const file = index.files.find((f) => f.name === '照片.png');
-    vault.moveFiles(index, [file.id], cat.id);
+    vault.moveItems(index, [file.id], [], folder.id);
     vault.saveIndex(root, masterKey, index);
     const byName = vault.searchFiles(index, '照片');
     assert.equal(byName.length, 1);
-    const byCat = vault.searchFiles(index, '合同');
-    assert.equal(byCat.some((f) => f.name === '照片.png'), true);
+    const byFolder = vault.searchFiles(index, '合同');
+    assert.equal(byFolder.some((f) => f.name === '照片.png'), true);
     const miss = vault.searchFiles(index, '不存在的关键字xyz');
     assert.equal(miss.length, 0);
     const byAll = vault.searchFiles(index, '全部文件');
@@ -104,22 +106,61 @@ describe('vault crypto and files', () => {
     assert.equal(byAll.some((f) => f.name === '照片.png'), true);
     const byAllPart = vault.searchFiles(index, '全部');
     assert.equal(byAllPart.length, index.files.length);
-    const byUncat = vault.searchFiles(index, '未分类');
-    assert.equal(byUncat.some((f) => f.name === '照片.png'), false);
-    assert.equal(byUncat.some((f) => f.name === '说明.txt'), true);
-    assert.equal(byUncat.every((f) => f.categoryId === 'uncategorized'), true);
-    vault.renameCategory(index, cat.id, '合同材料');
-    assert.equal(vault.publicState(index).files.find((f) => f.id === file.id).categoryName, '合同材料');
+    vault.renameFolder(index, folder.id, '合同材料');
+    assert.equal(vault.publicState(index).files.find((f) => f.id === file.id).folderPath, '合同材料');
   });
 
-  it('deletes a category without deleting files', () => {
-    const cat = index.categories.find((c) => c.name === '合同材料');
-    const before = index.files.length;
-    vault.deleteCategory(index, cat.id);
+  it('imports a folder, keeps its structure, and encrypts nested files', () => {
+    const srcDir = makeRoot();
+    const nested = path.join(srcDir, '资料夹', '子目录');
+    fs.mkdirSync(nested, { recursive: true });
+    fs.mkdirSync(path.join(srcDir, '资料夹', '空文件夹'));
+    fs.writeFileSync(path.join(srcDir, '资料夹', '封面.txt'), '封面正文');
+    fs.writeFileSync(path.join(nested, '笔记.txt'), '文件夹里的笔记');
+    const imported = vault.importPath(root, masterKey, index, path.join(srcDir, '资料夹'), 'root', {});
+    assert.equal(imported.duplicates.length, 0);
+    const note = index.files.find((f) => f.name === '笔记.txt');
+    const cover = index.files.find((f) => f.name === '封面.txt');
+    assert.ok(note);
+    assert.ok(cover);
+    assert.equal(vault.publicFile(index, note).folderPath, '资料夹/子目录');
+    assert.equal(vault.publicFile(index, cover).folderPath, '资料夹');
+    assert.equal(index.folders.some((folder) => folder.name === '空文件夹'), true);
+    assert.equal(vault.readObject(root, masterKey, note).toString('utf8'), '文件夹里的笔记');
+    const blob = fs.readFileSync(vault.objectPath(root, note.objectId));
+    assert.equal(blob.includes(Buffer.from('文件夹里的笔记')), false);
+    fs.rmSync(srcDir, { recursive: true, force: true });
+  });
+
+  it('migrates old categories into folders without losing files', () => {
+    const beforeIds = index.files.map((file) => file.id).sort();
+    const photo = index.files.find((file) => file.name === '照片.png');
+    index.version = 1;
+    index.categories = [
+      { id: 'uncategorized', name: '未分类', system: true },
+      { id: 'legacy-contract', name: '旧合同' }
+    ];
+    delete index.folders;
+    for (const file of index.files) {
+      file.categoryId = file.id === photo.id ? 'legacy-contract' : 'uncategorized';
+      delete file.folderId;
+      delete file.mtime;
+    }
     vault.saveIndex(root, masterKey, index);
-    assert.equal(index.files.length, before);
-    const moved = index.files.find((f) => f.name === '照片.png');
-    assert.equal(moved.categoryId, 'uncategorized');
+    const opened = vault.unlockVault(root, PASSWORD);
+    assert.equal(opened.index.files.length, beforeIds.length);
+    assert.deepEqual(opened.index.files.map((file) => file.id).sort(), beforeIds);
+    assert.equal(Array.isArray(opened.index.categories), false);
+    const folder = opened.index.folders.find((item) => item.name === '旧合同');
+    assert.ok(folder);
+    const moved = opened.index.files.find((file) => file.id === photo.id);
+    assert.equal(moved.folderId, folder.id);
+    const rootFile = opened.index.files.find((file) => file.name === '说明.txt');
+    assert.equal(rootFile.folderId, 'root');
+    assert.equal(opened.index.folders.some((item) => item.name === '未分类'), false);
+    assert.ok(moved.mtime);
+    const plain = vault.readObject(root, opened.masterKey, rootFile);
+    assert.equal(plain.toString('utf8'), '云深本地加密测试\n第二行');
   });
 
   it('changes password so the old one fails and files still decrypt', () => {
@@ -174,8 +215,8 @@ describe('vault crypto and files', () => {
     const recRoot = makeRoot();
     const opened = vault.setupVault(recRoot, PASSWORD, PASSWORD);
     const src = makeRoot();
-    vault.addFileFromPath(recRoot, opened.masterKey, opened.index, writeSample(src, 'a.txt', 'hello'), 'uncategorized');
-    vault.addFileFromPath(recRoot, opened.masterKey, opened.index, writeSample(src, 'b.txt', 'world'), 'uncategorized');
+    vault.addFileFromPath(recRoot, opened.masterKey, opened.index, writeSample(src, 'a.txt', 'hello'), 'root');
+    vault.addFileFromPath(recRoot, opened.masterKey, opened.index, writeSample(src, 'b.txt', 'world'), 'root');
     assert.equal(fs.existsSync(path.join(recRoot, 'data', 'index.enc.bak')), true);
     fs.writeFileSync(path.join(recRoot, 'data', 'index.enc'), Buffer.from('broken'));
     const recovered = vault.unlockVault(recRoot, PASSWORD);
@@ -185,19 +226,20 @@ describe('vault crypto and files', () => {
   });
 });
 
-describe('system category search', () => {
-  it('matches 全部文件, 全部, 未分类 and user category names', () => {
+describe('folder search', () => {
+  it('matches 全部文件, 全部, and folder names', () => {
     const root = makeRoot();
     const opened = vault.setupVault(root, PASSWORD, PASSWORD);
     const src = makeRoot();
-    vault.addFileFromPath(root, opened.masterKey, opened.index, writeSample(src, '照片.png', png1x1()), 'uncategorized');
-    vault.addFileFromPath(root, opened.masterKey, opened.index, writeSample(src, '说明.txt', '合同草稿'), 'uncategorized');
-    const cat = vault.createCategory(opened.index, '合同');
+    vault.addFileFromPath(root, opened.masterKey, opened.index, writeSample(src, '照片.png', png1x1()), 'root');
+    vault.addFileFromPath(root, opened.masterKey, opened.index, writeSample(src, '说明.txt', '合同草稿'), 'root');
+    const folder = vault.createFolder(opened.index, 'root', '合同');
     const photo = opened.index.files.find((f) => f.name === '照片.png');
-    vault.moveFiles(opened.index, [photo.id], cat.id);
+    vault.moveItems(opened.index, [photo.id], [], folder.id);
 
-    const byUserCat = vault.searchFiles(opened.index, '合同');
-    assert.equal(byUserCat.some((f) => f.name === '照片.png'), true);
+    const byFolder = vault.searchFiles(opened.index, '合同');
+    assert.equal(byFolder.some((f) => f.name === '照片.png'), true);
+    assert.equal(byFolder.some((f) => f.name === '说明.txt'), false);
 
     const byAllName = vault.searchFiles(opened.index, '全部文件');
     assert.equal(byAllName.length, 2);
@@ -206,10 +248,6 @@ describe('system category search', () => {
     const byAllPart = vault.searchFiles(opened.index, '全部');
     assert.equal(byAllPart.length, 2);
     assert.equal(byAllPart.some((f) => f.name === '照片.png'), true);
-
-    const byUncat = vault.searchFiles(opened.index, '未分类');
-    assert.equal(byUncat.some((f) => f.name === '说明.txt'), true);
-    assert.equal(byUncat.some((f) => f.name === '照片.png'), false);
 
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(src, { recursive: true, force: true });

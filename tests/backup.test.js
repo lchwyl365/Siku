@@ -9,19 +9,19 @@ const backup = require('../src/main/backup');
 const PASSWORD = 'YunShen#2026';
 
 describe('encrypted backup and restore', () => {
-  it('exports ciphertext and restores files and categories with the original password', () => {
+  it('exports ciphertext and restores files and folders with the original password', () => {
     const source = makeRoot();
     const other = makeRoot();
     const srcDir = makeRoot();
     const opened = vault.setupVault(source, PASSWORD, PASSWORD);
-    const cat = vault.createCategory(opened.index, '合同');
+    const folder = vault.createFolder(opened.index, 'root', '合同');
     const textPath = writeSample(srcDir, '说明.txt', '云深备份还原正文');
     const binPath = path.join(srcDir, '附件.bin');
     const originalText = fs.readFileSync(textPath);
     const originalBin = Buffer.from([0, 1, 2, 250, 251, 252, 13, 10, 0, 9]);
     fs.writeFileSync(binPath, originalBin);
-    vault.addFileFromPath(source, opened.masterKey, opened.index, textPath, cat.id);
-    vault.addFileFromPath(source, opened.masterKey, opened.index, binPath, cat.id);
+    vault.addFileFromPath(source, opened.masterKey, opened.index, textPath, folder.id);
+    vault.addFileFromPath(source, opened.masterKey, opened.index, binPath, folder.id);
     vault.saveIndex(source, opened.masterKey, opened.index);
 
     const backupPath = path.join(srcDir, '云深备份.ysbak');
@@ -41,7 +41,7 @@ describe('encrypted backup and restore', () => {
     const restored = vault.unlockVault(other, PASSWORD);
     const file = restored.index.files.find((item) => item.name === '说明.txt');
     assert.ok(file);
-    assert.equal(vault.categoryById(restored.index, file.categoryId).name, '合同');
+    assert.equal(vault.folderById(restored.index, file.folderId).name, '合同');
     const restoredText = vault.readObject(other, restored.masterKey, file);
     assert.equal(Buffer.compare(restoredText, originalText), 0);
     const bin = restored.index.files.find((item) => item.name === '附件.bin');
@@ -62,13 +62,13 @@ describe('encrypted backup and restore', () => {
     const current = makeRoot();
     const srcDir = makeRoot();
     const opened = vault.setupVault(source, PASSWORD, PASSWORD);
-    vault.addFileFromPath(source, opened.masterKey, opened.index, writeSample(srcDir, 'a.txt', '备份内容'), 'uncategorized');
+    vault.addFileFromPath(source, opened.masterKey, opened.index, writeSample(srcDir, 'a.txt', '备份内容'), 'root');
     vault.saveIndex(source, opened.masterKey, opened.index);
     const backupPath = path.join(srcDir, 'backup.ysbak');
     backup.exportBackup(source, backupPath);
 
     const currentOpened = vault.setupVault(current, PASSWORD, PASSWORD);
-    vault.addFileFromPath(current, currentOpened.masterKey, currentOpened.index, writeSample(srcDir, 'keep.txt', '当前仓库'), 'uncategorized');
+    vault.addFileFromPath(current, currentOpened.masterKey, currentOpened.index, writeSample(srcDir, 'keep.txt', '当前仓库'), 'root');
     vault.saveIndex(current, currentOpened.masterKey, currentOpened.index);
 
     assert.throws(

@@ -1,0 +1,10 @@
+node_modules/
+release/
+data/
+temp/
+electron-data/
+ui-settings.json
+*.log
+.DS_Store
+Thumbs.db
+tests/.tmp/

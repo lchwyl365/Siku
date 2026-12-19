@@ -1,0 +1,63 @@
+{
+  "name": "yunshen",
+  "version": "1.0.0",
+  "description": "四库：Windows 绿色便携的本地加密文件管理",
+  "main": "src/main/main.js",
+  "author": "YunShen",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "build:preview": "node scripts/build-preview.js",
+    "prestart": "node scripts/build-preview.js",
+    "start": "electron .",
+    "pretest": "node scripts/build-preview.js",
+    "test": "node --test tests/*.test.js",
+    "pack:win": "electron-builder --win dir --x64 && node scripts/set-win-icon.js"
+  },
+  "build": {
+    "appId": "local.yunshen.app",
+    "productName": "四库",
+    "copyright": "四库",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "四库-${version}-win-x64.${ext}",
+      "signAndEditExecutable": false
+    },
+    "extraMetadata": {
+      "main": "src/main/main.js"
+    }
+  },
+  "dependencies": {
+    "@file-viewer/renderer-presentation": "3.4.2",
+    "@file-viewer/renderer-spreadsheet": "3.4.2",
+    "@file-viewer/web": "3.4.2",
+    "iconv-lite": "^0.6.3",
+    "mammoth": "^1.8.0",
+    "pdfjs-dist": "3.11.174",
+    "word-extractor": "^1.0.4"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.25.12",
+    "file-viewer-copy-assets": "^3.4.2",
+    "pe-library": "^2.0.3",
+    "resedit": "^3.1.1"
+  }
+}

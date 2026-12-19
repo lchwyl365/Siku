@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-19T07:56:01.144Z",
+  "packageName": "file-viewer-copy-assets",
+  "packageVersion": "3.4.2",
+  "rendererAssetManifests": [
+    {
+      "rendererId": "office-presentation-binary",
+      "assets": [
+        {
+          "id": "ppt-module",
+          "rendererId": "office-presentation-binary",
+          "kind": "script",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/dist/pptjs.mjs",
+          "optionPath": "presentation.pptModuleUrl",
+          "description": "Self-hosted TypeScript PPT standalone module for PowerPoint 97–2003 preview."
+        },
+        {
+          "id": "ppt-worker",
+          "rendererId": "office-presentation-binary",
+          "kind": "worker",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/dist/pptjs.worker.js",
+          "optionPath": "presentation.pptWorkerUrl",
+          "description": "TypeScript PPT parsing Worker; layout and Canvas rendering use the main thread."
+        },
+        {
+          "id": "ppt-runtime-dist",
+          "rendererId": "office-presentation-binary",
+          "kind": "directory",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/dist",
+          "description": "Unmodified compiled JavaScript and declarations from the installed PPT package."
+        },
+        {
+          "id": "ppt-runtime-manifest",
+          "rendererId": "office-presentation-binary",
+          "kind": "metadata",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/dist/manifest.json",
+          "description": "Integrity and edition metadata for the official binary-PPT runtime."
+        },
+        {
+          "id": "ppt-runtime-package",
+          "rendererId": "office-presentation-binary",
+          "kind": "metadata",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/package.json",
+          "description": "Package identity metadata for the official binary-PPT runtime."
+        },
+        {
+          "id": "ppt-runtime-readme",
+          "rendererId": "office-presentation-binary",
+          "kind": "metadata",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/README.md",
+          "description": "Usage and supported-format limits shipped with the PPT runtime."
+        },
+        {
+          "id": "ppt-runtime-license",
+          "rendererId": "office-presentation-binary",
+          "kind": "license",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/LICENSE",
+          "description": "License shipped by the independently versioned @file-viewer/ppt package."
+        },
+        {
+          "id": "ppt-runtime-notice",
+          "rendererId": "office-presentation-binary",
+          "kind": "license",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/NOTICE.md",
+          "description": "Notices shipped by the independently versioned @file-viewer/ppt package."
+        },
+        {
+          "id": "ppt-compat-directory",
+          "rendererId": "office-presentation-binary",
+          "kind": "directory",
+          "target": "public",
+          "required": true,
+          "defaultPath": "vendor/ppt/",
+          "description": "Compatibility directory for existing offline installations."
+        }
+      ]
+    },
+    {
+      "rendererId": "office-presentation",
+      "assets": [
+        {
+          "id": "pptx-worker",
+          "rendererId": "office-presentation",
+          "kind": "worker",
+          "target": "public",
+          "required": false,
+          "defaultPath": "vendor/pptx/pptx.worker.js",
+          "optionPath": "presentation.workerUrl",
+          "description": "Optional @file-viewer/pptx worker for stable PPTX parsing in IIFE, CDN, and offline deployments."
+        },
+        {
+          "id": "pptx-worker-licenses",
+          "rendererId": "office-presentation",
+          "kind": "directory",
+          "target": "public",
+          "required": false,
+          "defaultPath": "vendor/pptx/licenses/",
+          "description": "Complete original third-party licenses distributed with this runtime."
+        }
+      ]
+    },
+    {
+      "rendererId": "spreadsheet-openxml",
+      "assets": [
+        {
+          "id": "spreadsheet-worker",
+          "rendererId": "spreadsheet-openxml",
+          "kind": "worker",
+          "target": "public",
+          "required": false,
+          "defaultPath": "vendor/xlsx/sheet.worker.js",
+          "optionPath": "spreadsheet.workerUrl",
+          "description": "Optional Spreadsheet worker for off-main-thread styled-exceljs workbook parsing."
+        },
+        {
+          "id": "spreadsheet-worker-licenses",
+          "rendererId": "spreadsheet-openxml",
+          "kind": "directory",
+          "target": "public",
+          "required": false,
+          "defaultPath": "vendor/xlsx/licenses/",
+          "description": "Complete original third-party licenses distributed with this runtime."
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "valid": true,
+    "assets": [
+      {
+        "id": "ppt-module",
+        "rendererId": "office-presentation-binary",
+        "kind": "script",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/dist/pptjs.mjs",
+        "exists": true,
+        "description": "Self-hosted TypeScript PPT standalone module for PowerPoint 97–2003 preview."
+      },
+      {
+        "id": "ppt-worker",
+        "rendererId": "office-presentation-binary",
+        "kind": "worker",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/dist/pptjs.worker.js",
+        "exists": true,
+        "description": "TypeScript PPT parsing Worker; layout and Canvas rendering use the main thread."
+      },
+      {
+        "id": "ppt-runtime-dist",
+        "rendererId": "office-presentation-binary",
+        "kind": "directory",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/dist",
+        "exists": true,
+        "description": "Unmodified compiled JavaScript and declarations from the installed PPT package."
+      },
+      {
+        "id": "ppt-runtime-manifest",
+        "rendererId": "office-presentation-binary",
+        "kind": "metadata",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/dist/manifest.json",
+        "exists": true,
+        "description": "Integrity and edition metadata for the official binary-PPT runtime."
+      },
+      {
+        "id": "ppt-runtime-package",
+        "rendererId": "office-presentation-binary",
+        "kind": "metadata",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/package.json",
+        "exists": true,
+        "description": "Package identity metadata for the official binary-PPT runtime."
+      },
+      {
+        "id": "ppt-runtime-readme",
+        "rendererId": "office-presentation-binary",
+        "kind": "metadata",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/README.md",
+        "exists": true,
+        "description": "Usage and supported-format limits shipped with the PPT runtime."
+      },
+      {
+        "id": "ppt-runtime-license",
+        "rendererId": "office-presentation-binary",
+        "kind": "license",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/LICENSE",
+        "exists": true,
+        "description": "License shipped by the independently versioned @file-viewer/ppt package."
+      },
+      {
+        "id": "ppt-runtime-notice",
+        "rendererId": "office-presentation-binary",
+        "kind": "license",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/NOTICE.md",
+        "exists": true,
+        "description": "Notices shipped by the independently versioned @file-viewer/ppt package."
+      },
+      {
+        "id": "ppt-compat-directory",
+        "rendererId": "office-presentation-binary",
+        "kind": "directory",
+        "target": "public",
+        "required": true,
+        "relativePath": "vendor/ppt/",
+        "exists": true,
+        "description": "Compatibility directory for existing offline installations."
+      },
+      {
+        "id": "pptx-worker",
+        "rendererId": "office-presentation",
+        "kind": "worker",
+        "target": "public",
+        "required": false,
+        "relativePath": "vendor/pptx/pptx.worker.js",
+        "exists": true,
+        "description": "Optional @file-viewer/pptx worker for stable PPTX parsing in IIFE, CDN, and offline deployments."
+      },
+      {
+        "id": "pptx-worker-licenses",
+        "rendererId": "office-presentation",
+        "kind": "directory",
+        "target": "public",
+        "required": false,
+        "relativePath": "vendor/pptx/licenses/",
+        "exists": true,
+        "description": "Complete original third-party licenses distributed with this runtime."
+      },
+      {
+        "id": "spreadsheet-worker",
+        "rendererId": "spreadsheet-openxml",
+        "kind": "worker",
+        "target": "public",
+        "required": false,
+        "relativePath": "vendor/xlsx/sheet.worker.js",
+        "exists": true,
+        "description": "Optional Spreadsheet worker for off-main-thread styled-exceljs workbook parsing."
+      },
+      {
+        "id": "spreadsheet-worker-licenses",
+        "rendererId": "spreadsheet-openxml",
+        "kind": "directory",
+        "target": "public",
+        "required": false,
+        "relativePath": "vendor/xlsx/licenses/",
+        "exists": true,
+        "description": "Complete original third-party licenses distributed with this runtime."
+      }
+    ],
+    "missingRequired": [],
+    "missingOptional": [],
+    "checkedAt": "2026-12-19T07:56:01.144Z"
+  }
+}
